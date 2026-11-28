@@ -1,0 +1,116 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_dsp/juce_dsp.h>
+#include "Params.h"
+#include "Voice.h"
+
+class MikroProcessor : public juce::AudioProcessor
+{
+public:
+    static constexpr int kVoices = 8;
+
+    MikroProcessor();
+    ~MikroProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    using juce::AudioProcessor::processBlock;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "MIKROSATELLIT"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 4.0; }
+
+    int getNumPrograms() override;
+    int getCurrentProgram() override { return juce::jmax (0, currentFactory); }
+    void setCurrentProgram (int index) override { loadFactoryPreset (index); }
+    const juce::String getProgramName (int index) override;
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    // ---- presets ------------------------------------------------------------
+    void loadFactoryPreset (int index);
+    bool saveUserPreset (const juce::String& name, const juce::String& description);
+    bool loadUserPreset (const juce::File& file);
+    static juce::File getUserPresetFolder();
+    juce::Array<juce::File> getUserPresetFiles() const;
+    juce::String getPresetName() const { return presetName; }
+    juce::String getPresetDescription() const { return presetDescription; }
+    int getCurrentFactoryIndex() const { return currentFactory; }
+
+    // ---- MIDI learn ------------------------------------------------------------
+    void startMidiLearn (int paramIndex) { learnIndex.store (paramIndex); }
+    void cancelMidiLearn() { learnIndex.store (-1); }
+    int  getLearningParam() const { return learnIndex.load(); }
+    int  getCcForParam (int paramIndex) const;
+    void clearMidiForParam (int paramIndex);
+
+    // ---- display snapshot (audio thread -> GUI) ---------------------------------
+    struct Display
+    {
+        std::atomic<int> len { 0 }, refLen { 0 }, motifLen { 2 }, load { 0 }, activeVoices { 0 };
+        std::atomic<bool> arrested { false };
+        std::array<std::atomic<uint8_t>, Strand::kMax> base {}, orig {};
+        std::array<std::atomic<float>, 256> wave {};
+        std::atomic<int> serial { 0 };
+    } display;
+
+    juce::AudioProcessorValueTreeState apvts;
+    juce::MidiKeyboardState keyboardState;
+    std::atomic<int> presetSerial { 0 };   // bumps when a preset is loaded (GUI refresh)
+
+private:
+    void readParams();
+    void handleMidi (const juce::MidiMessage& m);
+    void noteOn (int note, float velocity);
+    void noteOff (int note);
+    void allNotesOff (bool tails);
+    Voice* findDisplayVoice();
+    void updateDisplay (Voice* v);
+    float nextLfo (int numSamples);
+    void applyDefaults();
+
+    EngineParams P;
+    GlobalMods gm;
+    std::array<Voice, kVoices> voices;
+    std::unique_ptr<juce::dsp::FFT> fft;
+    juce::uint32 stamp = 0;
+    int lastNote = -1;
+    bool sustain = false;
+    std::array<int, 128> noteStack {}; int stackSize = 0;
+    Strand lineage; int lineageMotif = -1, lineageRepeats = -1;
+
+    // LFO
+    float lfoPhase = 0, lfoHold = 0, lfoDriftA = 0, lfoDriftB = 0;
+    juce::Random lfoRng;
+
+    // FX
+    juce::dsp::Chorus<float> chorus;
+    juce::Reverb reverb;
+    juce::AudioBuffer<float> delayBuf; int delayWrite = 0; float delayTimeSm = 0.3f;
+    float fbLpL = 0, fbLpR = 0;
+    juce::SmoothedValue<float> masterGain;
+    double sr = 44100.0;
+    int displayCounter = 0;
+
+    // MIDI learn
+    std::array<std::atomic<int>, 128> ccMap;
+    std::atomic<int> learnIndex { -1 };
+
+    // parameter handles
+    std::atomic<float>* rp (const juce::String& id) { return apvts.getRawParameterValue (id); }
+
+    juce::String presetName { "Reference Strand" }, presetDescription;
+    int currentFactory = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MikroProcessor)
+};
