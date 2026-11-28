@@ -39,6 +39,7 @@ public:
 
     // ---- presets ------------------------------------------------------------
     void loadFactoryPreset (int index);
+    void randomizePatch();
     bool saveUserPreset (const juce::String& name, const juce::String& description);
     bool loadUserPreset (const juce::File& file);
     static juce::File getUserPresetFolder();
@@ -76,7 +77,7 @@ private:
     void allNotesOff (bool tails);
     Voice* findDisplayVoice();
     void updateDisplay (Voice* v);
-    float nextLfo (int numSamples);
+    float nextLfo (int numSamples, int offset);
     void applyDefaults();
 
     EngineParams P;
@@ -92,6 +93,7 @@ private:
     // LFO
     float lfoPhase = 0, lfoHold = 0, lfoDriftA = 0, lfoDriftB = 0;
     juce::Random lfoRng;
+    double hostBpm = 120.0, hostPpq = 0.0; bool hostPlaying = false;
 
     // FX
     juce::dsp::Chorus<float> chorus;

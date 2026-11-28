@@ -39,3 +39,6 @@ about clinical effectiveness, prevention or treatment, and none of it is medical
 * No numbers from the papers drive the DSP. Rates, thresholds and ranges were tuned by ear.
 * "Inherit" (each note starts from the previous note's altered strand) is a musical
   idea. It is not a claim about clonal evolution.
+* Controls added in v1.1 — Spread (unison), Hold (freeze the strand), LFO tempo sync
+  and the Random button — are ordinary synthesizer features with no scientific reading
+  intended. "Hold" refers to the plugin's own strand state, not to any biological arrest.

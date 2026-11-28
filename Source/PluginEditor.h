@@ -148,7 +148,7 @@ private:
     ModNetwork modNet;
     Section secStrand, secVar, secRep, secFilt, secFEnv, secAmp, secPlay, secMod, secFx;
     juce::ComboBox presetBox;
-    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, saveBtn { "Save" };
+    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, saveBtn { "Save" }, randBtn { "Random" };
     juce::Label descLabel;
     juce::MidiKeyboardComponent keyboard;
     juce::TooltipWindow tips { this, 700 };

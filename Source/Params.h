@@ -16,12 +16,14 @@ namespace PID
     inline constexpr const char* fine      = "fine";
     inline constexpr const char* sub       = "sub";
     inline constexpr const char* noise     = "noise";
+    inline constexpr const char* spread    = "spread";
     // VARIATION
     inline constexpr const char* slip      = "slip";
     inline constexpr const char* mismatch  = "mismatch";
     inline constexpr const char* stress    = "stress";
     inline constexpr const char* fidelity  = "fidelity";
     inline constexpr const char* inherit   = "inherit";
+    inline constexpr const char* hold      = "hold";
     // REPAIR
     inline constexpr const char* repair    = "repair";
     inline constexpr const char* checkpoint= "checkpoint";
@@ -44,6 +46,7 @@ namespace PID
     // LFO + MOD MATRIX
     inline constexpr const char* lforate   = "lforate";
     inline constexpr const char* lfoshape  = "lfoshape";
+    inline constexpr const char* lfosync   = "lfosync";
     inline juce::String msrc (int i) { return "msrc" + juce::String (i + 1); }
     inline juce::String mdst (int i) { return "mdst" + juce::String (i + 1); }
     inline juce::String mamt (int i) { return "mamt" + juce::String (i + 1); }
@@ -70,6 +73,18 @@ inline const juce::StringArray& motifNames()
 {
     static juce::StringArray s { "A", "G", "CA", "AAAG", "CAG", "GATC", "TTAGGG" };
     return s;
+}
+
+inline const juce::StringArray& lfoSyncNames()
+{
+    static juce::StringArray s { "free", "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/4 T", "1/8 T", "1/8 D" };
+    return s;
+}
+// length of one LFO cycle in quarter notes, index-aligned with lfoSyncNames()
+inline double lfoSyncBeats (int i)
+{
+    static const double b[] { 0.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 2.0 / 3.0, 1.0 / 3.0, 0.75 };
+    return b[juce::jlimit (0, 10, i)];
 }
 
 inline const juce::StringArray& modSourceNames()
@@ -128,6 +143,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
        [] (float v, int) { return String (v, 1) + " ct"; });
     F (PID::sub,      "Sub",      unit, 0.15f, pct);
     F (PID::noise,    "Noise",    unit, 0.0f,  pct);
+    F (PID::spread,   "Spread",   unit, 0.0f,  pct);
 
     // VARIATION
     F (PID::slip,     "Slippage", unit, 0.25f, pct);
@@ -135,6 +151,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     F (PID::stress,   "Stress",   unit, 0.0f,  pct);
     F (PID::fidelity, "Fidelity", unit, 0.0f,  pct);
     L.add (std::make_unique<AudioParameterBool> (ParameterID { PID::inherit, 1 }, "Inherit", false));
+    L.add (std::make_unique<AudioParameterBool> (ParameterID { PID::hold, 1 }, "Hold", false));
 
     // REPAIR
     F (PID::repair,     "Repair",     unit, 0.5f, pct);
@@ -170,6 +187,8 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
        [] (float v, int) { return String (v, 2) + " Hz"; });
     L.add (std::make_unique<AudioParameterChoice> (ParameterID { PID::lfoshape, 1 }, "LFO Shape",
              StringArray { "Sine", "Triangle", "Saw", "Square", "Sample&Hold", "Drift" }, 0));
+    L.add (std::make_unique<AudioParameterChoice> (ParameterID { PID::lfosync, 1 }, "LFO Sync",
+             lfoSyncNames(), 0));
 
     const int defSrc[kNumModSlots] = { MS_Wheel, MS_AT, MS_LFO, MS_Off };
     const int defDst[kNumModSlots] = { MD_Stress, MD_Cutoff, MD_Pitch, MD_Off };

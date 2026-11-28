@@ -42,9 +42,9 @@ void MikroProcessor::readParams()
 
     P.motif = i (PID::motif); P.repeats = i (PID::repeats);
     P.focus = v (PID::focus); P.contrast = v (PID::contrast); P.tune = (float) i (PID::tune); P.fine = v (PID::fine);
-    P.sub = v (PID::sub); P.noise = v (PID::noise);
+    P.sub = v (PID::sub); P.noise = v (PID::noise); P.spread = v (PID::spread);
     P.slip = v (PID::slip); P.mismatch = v (PID::mismatch); P.stress = v (PID::stress);
-    P.fidelity = v (PID::fidelity); P.inherit = v (PID::inherit) > 0.5f;
+    P.fidelity = v (PID::fidelity); P.inherit = v (PID::inherit) > 0.5f; P.hold = v (PID::hold) > 0.5f;
     P.repair = v (PID::repair); P.checkpoint = v (PID::checkpoint); P.arrest = v (PID::arrest); P.depth = v (PID::depth);
     P.fmode = i (PID::fmode); P.cutoff = v (PID::cutoff); P.reso = v (PID::reso); P.fenv = v (PID::fenv);
     P.fkey = v (PID::fkey); P.fvel = v (PID::fvel);
@@ -57,13 +57,35 @@ void MikroProcessor::readParams()
     P.glide = v (PID::glide); P.bend = i (PID::bend); P.width = v (PID::width);
 }
 
-float MikroProcessor::nextLfo (int numSamples)
+float MikroProcessor::nextLfo (int numSamples, int offset)
 {
-    const float rate = rp (PID::lforate)->load();
     const int shape = juce::roundToInt (rp (PID::lfoshape)->load());
-    lfoPhase += rate * (float) numSamples / (float) sr;
+    const int sync  = juce::roundToInt (rp (PID::lfosync)->load());
     bool wrapped = false;
-    while (lfoPhase >= 1.0f) { lfoPhase -= 1.0f; wrapped = true; }
+    if (sync > 0)
+    {
+        const double beats = lfoSyncBeats (sync);
+        if (hostPlaying)
+        {
+            // lock the phase to the host's musical position
+            const double ppq = hostPpq + (double) offset / sr * hostBpm / 60.0;
+            const double ph = ppq / beats;
+            const float newPhase = (float) (ph - std::floor (ph));
+            wrapped = newPhase < lfoPhase;
+            lfoPhase = newPhase;
+        }
+        else
+        {
+            lfoPhase += (float) (hostBpm / 60.0 / beats) * (float) numSamples / (float) sr;
+            while (lfoPhase >= 1.0f) { lfoPhase -= 1.0f; wrapped = true; }
+        }
+    }
+    else
+    {
+        const float rate = rp (PID::lforate)->load();
+        lfoPhase += rate * (float) numSamples / (float) sr;
+        while (lfoPhase >= 1.0f) { lfoPhase -= 1.0f; wrapped = true; }
+    }
     if (wrapped) { lfoHold = lfoRng.nextFloat() * 2.0f - 1.0f; lfoDriftA = lfoDriftB; lfoDriftB = lfoRng.nextFloat() * 2.0f - 1.0f; }
     const float p = lfoPhase;
     switch (shape)
@@ -203,6 +225,15 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
     float scratchR[Voice::kBlock];
 
+    // host tempo / position for the synced LFO
+    hostPlaying = false;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto b = pos->getBpm()) hostBpm = juce::jlimit (20.0, 999.0, *b);
+            if (auto q = pos->getPpqPosition()) { hostPpq = *q; hostPlaying = pos->getIsPlaying(); }
+        }
+
     auto it = midi.cbegin();
     int pos = 0;
     while (pos < n)
@@ -211,7 +242,7 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         for (; it != midi.cend() && (*it).samplePosition < pos + chunk; ++it)
             handleMidi ((*it).getMessage());
 
-        gm.lfo = nextLfo (chunk);
+        gm.lfo = nextLfo (chunk, pos);
         std::fill (scratchR, scratchR + chunk, 0.0f);
         float* outR = R != nullptr ? R + pos : scratchR;
         for (auto& v : voices) v.render (L + pos, outR, chunk, P, gm);
@@ -374,6 +405,47 @@ void MikroProcessor::loadFactoryPreset (int index)
         if (auto* p = apvts.getParameter (id))
             p->setValueNotifyingHost (p->convertTo0to1 (value));
     currentFactory = index; presetName = fp.name; presetDescription = fp.description;
+    presetSerial.fetch_add (1);
+}
+
+// Musical randomiser: varies the sound-shaping controls inside useful ranges and
+// leaves playing setup (voice mode, bend range, level) alone.
+void MikroProcessor::randomizePatch()
+{
+    juce::Random r;
+    auto set = [this] (const juce::String& id, float realValue)
+    {
+        if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (realValue));
+    };
+    auto rr = [&r] (float lo, float hi) { return lo + (hi - lo) * r.nextFloat(); };
+    auto lg = [&r] (float lo, float hi) { return lo * std::pow (hi / lo, r.nextFloat()); };
+
+    set (PID::motif, (float) r.nextInt (motifNames().size()));
+    set (PID::repeats, (float) (4 + r.nextInt (20)));
+    set (PID::focus, rr (0.1f, 0.95f));   set (PID::contrast, rr (0.35f, 1.0f));
+    set (PID::sub, rr (0.0f, 0.5f));      set (PID::noise, r.nextFloat() < 0.25f ? rr (0.0f, 0.15f) : 0.0f);
+    set (PID::spread, r.nextFloat() < 0.5f ? rr (0.1f, 0.6f) : 0.0f);
+    set (PID::slip, rr (0.0f, 0.7f));     set (PID::mismatch, rr (0.0f, 0.5f));
+    set (PID::stress, r.nextFloat() < 0.3f ? rr (0.0f, 0.3f) : 0.0f);
+    set (PID::fidelity, rr (0.0f, 0.6f));
+    set (PID::repair, rr (0.15f, 0.9f));
+    set (PID::checkpoint, r.nextFloat() < 0.3f ? rr (0.4f, 0.85f) : 0.0f);
+    set (PID::arrest, lg (0.05f, 0.5f));  set (PID::depth, rr (0.3f, 0.9f));
+    set (PID::fmode, (float) (r.nextFloat() < 0.7f ? r.nextInt (2) : 2 + r.nextInt (2)));
+    set (PID::cutoff, lg (300.0f, 8000.0f)); set (PID::reso, rr (0.0f, 0.6f));
+    set (PID::fenv, rr (-0.3f, 0.8f));
+    const bool pad = r.nextBool();
+    set (PID::aA, pad ? lg (0.1f, 2.0f) : lg (0.001f, 0.03f));
+    set (PID::aD, lg (0.15f, 2.5f)); set (PID::aS, pad ? rr (0.6f, 1.0f) : rr (0.0f, 0.6f));
+    set (PID::aR, pad ? lg (0.5f, 4.0f) : lg (0.08f, 0.8f));
+    set (PID::fA, lg (0.001f, pad ? 2.0f : 0.05f)); set (PID::fD, lg (0.1f, 2.5f));
+    set (PID::fS, rr (0.0f, 0.8f)); set (PID::fR, lg (0.1f, 2.0f));
+    set (PID::lforate, lg (0.05f, 8.0f)); set (PID::lfoshape, (float) r.nextInt (6));
+    set (PID::chorus, rr (0.0f, 0.6f)); set (PID::drive, rr (0.0f, 0.3f));
+    set (PID::dmix, rr (0.0f, 0.3f)); set (PID::dtime, lg (0.1f, 0.6f)); set (PID::dfb, rr (0.1f, 0.6f));
+    set (PID::rmix, rr (0.05f, 0.45f)); set (PID::rsize, rr (0.3f, 0.95f));
+    presetName = "Random strand"; presetDescription = "Randomised patch. Save it if you like it.";
+    currentFactory = -1;
     presetSerial.fetch_add (1);
 }
 

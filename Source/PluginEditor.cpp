@@ -534,7 +534,7 @@ void ModNetwork::paint (Graphics& g)
 // =============================================================================
 Content::Content (MikroProcessor& p)
     : proc (p), strandView (p), modNet (p),
-      secStrand ("SOURCE", "motif & oscillators", 4),
+      secStrand ("SOURCE", "motif & oscillators", 5),
       secVar  ("VARIATION", "where change enters", 3, 1),
       secRep  ("REPAIR", "& checkpoint", 2, 2),
       secFilt ("FILTER", "", 3, 3),
@@ -553,6 +553,7 @@ Content::Content (MikroProcessor& p)
     K (secStrand, PID::repeats, "Repeats");
     K (secStrand, PID::focus, "Focus");
     K (secStrand, PID::contrast, "Contrast");
+    K (secStrand, PID::spread, "Spread");
     K (secStrand, PID::tune, "Tune", true);
     K (secStrand, PID::fine, "Fine", true);
     K (secStrand, PID::sub, "Sub");
@@ -563,6 +564,7 @@ Content::Content (MikroProcessor& p)
     secVar.addItem (make<ToggleCell> (proc, PID::inherit, "Inherit", "lineage"));
     K (secVar, PID::stress, "Stress");
     K (secVar, PID::fidelity, "Fidelity");
+    secVar.addItem (make<ToggleCell> (proc, PID::hold, "Hold", "frozen"));
     // REPAIR
     K (secRep, PID::repair, "Repair");
     K (secRep, PID::checkpoint, "Checkpoint");
@@ -596,7 +598,8 @@ Content::Content (MikroProcessor& p)
 
     // MOD section is laid out by hand (LFO knobs, 4 slot rows, network)
     for (auto* c : { (Component*) make<Knob> (proc, PID::lforate, "LFO Rate"),
-                     (Component*) make<ChoiceCell> (proc, PID::lfoshape, "LFO Shape") })
+                     (Component*) make<ChoiceCell> (proc, PID::lfoshape, "Shape"),
+                     (Component*) make<ChoiceCell> (proc, PID::lfosync, "Sync") })
         secMod.addAndMakeVisible (c);
     for (int s = 0; s < kNumModSlots; ++s)
     {
@@ -611,6 +614,9 @@ Content::Content (MikroProcessor& p)
 
     // header / presets
     addAndMakeVisible (presetBox); addAndMakeVisible (prevBtn); addAndMakeVisible (nextBtn); addAndMakeVisible (saveBtn);
+    addAndMakeVisible (randBtn);
+    randBtn.setTooltip ("Randomise the sound (voice mode, bend and level stay as they are)");
+    randBtn.onClick = [this] { proc.randomizePatch(); };
     presetBox.setJustificationType (Justification::centred);
     presetBox.onChange = [this] { choosePreset (presetBox.getSelectedId()); };
     prevBtn.onClick = [this] { stepPreset (-1); };
@@ -657,7 +663,7 @@ void Content::paint (Graphics& g)
         g.drawText (String::charToString (orn[i]), 1000 + i * 8, 14, 8, 14, Justification::centred);
     }
     g.setFont (sans (11.0f)); g.setColour (Pal::muted);
-    g.drawText (String::fromUTF8 ("trockenmoos audio  \xc2\xb7  v1.0.0"), W - 240, 38, 222, 14, Justification::centredRight);
+    g.drawText (String::fromUTF8 ("trockenmoos audio  \xc2\xb7  v1.1.0"), W - 240, 38, 222, 14, Justification::centredRight);
 
     // signal flow arrows between numbered sections (row 2)
     g.setColour (Pal::accent.withAlpha (0.5f));
@@ -677,6 +683,7 @@ void Content::resized()
     presetBox.setBounds (412, 14, 300, 26);
     nextBtn.setBounds (716, 14, 28, 26);
     saveBtn.setBounds (750, 14, 60, 26);
+    randBtn.setBounds (816, 14, 74, 26);
     descLabel.setBounds (380, 42, 600, 18);
 
     const int m = 16, gap = 12;
@@ -710,16 +717,17 @@ void Content::resized()
         r.removeFromTop (36);
         auto lfoCol = r.removeFromLeft (84);
         const auto kids = secMod.getChildren();
-        // children order: lfo rate, lfo shape, then (src,dst,amt) * 4, then network
-        kids[0]->setBounds (lfoCol.removeFromTop (92));
-        kids[1]->setBounds (lfoCol.removeFromTop (70));
+        // children order: lfo rate, shape, sync, then (src,dst,amt) * 4, then network
+        kids[0]->setBounds (lfoCol.removeFromTop (74));
+        kids[1]->setBounds (lfoCol.removeFromTop (58));
+        kids[2]->setBounds (lfoCol.removeFromTop (58));
         r.removeFromLeft (10);
         auto slots = r.removeFromLeft (340);
         const int sh = jmin (46, slots.getHeight() / kNumModSlots);
         for (int s = 0; s < kNumModSlots; ++s)
         {
             auto row = slots.removeFromTop (sh);
-            auto* src = kids[2 + s * 3]; auto* dst = kids[3 + s * 3]; auto* amt = kids[4 + s * 3];
+            auto* src = kids[3 + s * 3]; auto* dst = kids[4 + s * 3]; auto* amt = kids[5 + s * 3];
             src->setBounds (row.removeFromLeft (130));
             row.removeFromLeft (18);
             dst->setBounds (row.removeFromLeft (130));

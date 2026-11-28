@@ -72,6 +72,7 @@ SOURCE (strand oscillator + sub + noise)
 | **Tune / Fine** | ±24 semitones / ±50 cents. |
 | **Sub** | Sine one octave down. |
 | **Noise** | White noise before the filter. |
+| **Spread** | Unison: two extra detuned copies of the strand per voice (up to ~±20 cents). Thickens pads and leads. |
 
 ### 1 VARIATION — where change enters
 | Control | What it does |
@@ -80,6 +81,7 @@ SOURCE (strand oscillator + sub + noise)
 | **Mismatch** | Rate at which single letters swap for another. Adds flickering partials. |
 | **Stress** | Multiplies both rates (up to 5×) and adds drive and noise. The mod wheel controls it by default. |
 | **Fidelity** | Reduces the rate of new changes (down to 10%). Use it to keep sound stable while Stress is high. |
+| **Hold** | *frozen*: stops variation and repair. The strand stays exactly as it is, so the tone holds still until you switch Hold off. Useful once a note has drifted somewhere you like. |
 | **Inherit** | *lineage*: each new note starts from the previous note's altered strand, so phrases drift over time. Changing Motif or Repeats starts a fresh lineage. |
 
 ### 2 REPAIR — and checkpoint
@@ -104,7 +106,9 @@ response) · **Level** (output dB).
 range, 0–24 semitones) · **Width** (stereo voice spread).
 
 ### MODULATION
-**LFO** (Sine, Triangle, Saw, Square, Sample & Hold, Drift; 0.02–20 Hz) and four routing
+**LFO** (Sine, Triangle, Saw, Square, Sample & Hold, Drift; 0.02–20 Hz). **Sync** locks the LFO to the
+host tempo (4 bars … 1/16, plus triplet and dotted); on *free* the Rate knob applies. When the host is
+playing, a synced LFO follows its musical position, so gated patches stay in time. Four routing
 slots (*source → destination × amount*, bipolar). The network on the right shows active
 routings.
 
@@ -136,7 +140,8 @@ played. The **G1 · S · G2/M** bar at the top right parks in G2/M during a chec
 
 ## Presets
 Factory presets are in the preset menu (with ◀ ▶ to step through them). The line under the
-menu describes the selected preset. **Save** stores the current sound as a user preset
+menu describes the selected preset. **Random** randomises the sound-shaping controls within musical ranges and leaves the playing setup
+(voice mode, bend range, level) alone — a quick way to find a starting point. **Save** stores the current sound as a user preset
 (`.mkspreset`) in:
 
 * Windows: `%APPDATA%\trockenmoos\MIKROSATELLIT\Presets`
@@ -159,6 +164,18 @@ User presets appear under *User* in the same menu. They are plain XML, so you ca
 | Fork Echo Arp | Short plucks with ping-pong echoes, made for arpeggiators. |
 | Scavenger Strings | Wide strings. Ride the mod wheel (Stress) against high Fidelity. |
 | G16 Reed | Nasal band-passed reed with slow tremolo. |
+| Tetra Choir | Wide vocal pad; unison Spread and a slow LFO on Focus. |
+| Slip Bass | Legato bass with a moving edge; velocity adds slippage. |
+| Sixteenth Gate | Tempo-synced gated pad (square LFO on 1/16). |
+| Glass Drift | Bright partials appear and dissolve; soft keys. |
+| TTAGGG Bells | Metallic, slightly inharmonic bells. |
+| GATC Organ | Drawbar-like organ with chorus and tremolo. |
+| Stress Riser | Build-up texture; mod wheel raises Stress, load darkens the filter. |
+| Frameshift Brass | Brassy stabs with filter bite and drive. |
+| Sync Wobble Bass | Mono bass, LFO locked to 1/8 on the filter. |
+| Lineage Arp | Arp plucks whose timbre evolves along the phrase. |
+| Quiet Repair | Soft ambient wash; changes stay subtle. |
+| Init | Neutral starting point, all defaults. |
 
 `previews/` contains a short MP3 test render of each factory preset: the same chord, phrase and mod-wheel sweep every time, played dry from the test tool.
 
@@ -169,6 +186,8 @@ User presets appear under *User* in the same menu. They are plain XML, so you ca
 * **Rhythm without a sequencer:** Checkpoint 70%+, Arrest 80–150 ms, Depth 80%, plus fast Slippage.
 * **Load as a mod source:** route *Load → Cutoff* (negative) so the sound darkens as changes build up and opens again as repair catches up.
 * **Evolving melodies:** Inherit on, Repair low, Slippage moderate. Play a phrase and repeat it.
+* **Keep a happy accident:** when a held note has drifted somewhere good, switch **Hold** on to freeze that strand, then save the preset.
+* **In time with the track:** set LFO **Sync** and route the LFO to Amp or Cutoff; press **Random** a few times for new material.
 
 ## Project layout
 ```

@@ -8,8 +8,8 @@
 struct EngineParams
 {
     int   motif = 2, repeats = 13;
-    float focus = 0.45f, contrast = 0.6f, tune = 0, fine = 0, sub = 0.15f, noise = 0;
-    float slip = 0.25f, mismatch = 0.1f, stress = 0, fidelity = 0; bool inherit = false;
+    float focus = 0.45f, contrast = 0.6f, tune = 0, fine = 0, sub = 0.15f, noise = 0, spread = 0;
+    float slip = 0.25f, mismatch = 0.1f, stress = 0, fidelity = 0; bool inherit = false, hold = false;
     float repair = 0.5f, checkpoint = 0, arrest = 0.18f, depth = 0.6f;
     int   fmode = 1; float cutoff = 2400, reso = 0.2f, fenv = 0.35f, fkey = 0.5f, fvel = 0.3f;
     float fA = 0.005f, fD = 0.5f, fS = 0.3f, fR = 0.5f;
@@ -112,7 +112,7 @@ public:
             focus = p.focus; contrast = p.contrast;
             if (! wasActive)
             {
-                phase = 0; subPhase = 0; f1.reset(); f2.reset(); duck = 1.0f;
+                phase = 0; subPhase = 0; phaseU = 0.33f; phaseD = 0.71f; f1.reset(); f2.reset(); duck = 1.0f;
                 norm = 0.0f;              // recompute normalisation for the fresh strand
                 buildTable (true);
             }
@@ -188,12 +188,13 @@ public:
         {
             int n = (int) expected; if (rng.nextFloat() < expected - (float) n) ++n; return n;
         };
-        if (! arrested)
+        if (! arrested && ! p.hold)
         {
             for (int e = events (slipRate * dt); --e >= 0;) dirty |= strand.slip (rng, juce::jmax (1, motifLen), juce::jmax (motifLen, 2));
             for (int e = events (mmRate * dt);   --e >= 0;) dirty |= strand.mismatch (rng);
         }
-        for (int e = events (repRate * dt); --e >= 0;) dirty |= strand.repairOne (rng);
+        if (! p.hold)
+            for (int e = events (repRate * dt); --e >= 0;) dirty |= strand.repairOne (rng);
 
         // checkpoint: when unrepaired load passes a threshold, the voice "arrests"
         const int load = strand.load();
@@ -205,7 +206,7 @@ public:
         else
         {
             refractory = juce::jmax (0.0f, refractory - dt);
-            if (p.checkpoint > 0.005f && refractory <= 0.0f)
+            if (p.checkpoint > 0.005f && refractory <= 0.0f && ! p.hold)
             {
                 const float threshold = 24.0f - 22.0f * p.checkpoint;
                 if ((float) load >= threshold) { arrested = true; arrestTimer = p.arrest; }
@@ -255,18 +256,34 @@ public:
 
         // ---------- audio-rate stage -----------------------------------------
         const float* A = tabCur; const float* B = tabNext;
-        for (int i = 0; i < numSamples; ++i)
+        const float spr = c01 (p.spread);
+        const float det = spr * 0.012f;                      // up to ~ +/-20 cents
+        const float incU = juce::jlimit (0.0f, 0.49f, inc * (1.0f + det));
+        const float incD = juce::jlimit (0.0f, 0.49f, inc * (1.0f - det));
+        const float uniGain = 1.0f / (1.0f + 1.2f * spr);
+        auto readTab = [&] (float ph)
         {
-            const float pos = phase * (float) kTable;
+            const float pos = ph * (float) kTable;
             const int i0 = (int) pos; const float fr = pos - (float) i0;
             const int i1 = (i0 + 1) & (kTable - 1);
-            float s = A[i0] + fr * (A[i1] - A[i0]);
+            float v = A[i0] + fr * (A[i1] - A[i0]);
             if (xfading)
             {
                 const float t = B[i0] + fr * (B[i1] - B[i0]);
-                s += (t - s) * juce::jmin (1.0f, xfade);
-                xfade += 1.0f / (float) kBlock;
+                v += (t - v) * juce::jmin (1.0f, xfade);
             }
+            return v;
+        };
+        for (int i = 0; i < numSamples; ++i)
+        {
+            float s = readTab (phase);
+            if (spr > 0.001f)
+            {
+                s = (s + 0.6f * spr * (readTab (phaseU) + readTab (phaseD))) * uniGain;
+                phaseU += incU; if (phaseU >= 1.0f) phaseU -= 1.0f;
+                phaseD += incD; if (phaseD >= 1.0f) phaseD -= 1.0f;
+            }
+            if (xfading) xfade += 1.0f / (float) kBlock;
             phase += inc; if (phase >= 1.0f) phase -= 1.0f;
             subPhase += inc * 0.5f; if (subPhase >= 1.0f) subPhase -= 1.0f;
 
@@ -391,7 +408,7 @@ private:
     bool active = false, releasing = false;
     int note = 60; float vel = 0.8f, aftertouch = 0.0f, noteRand = 0.0f;
     float targetPitch = 60, currentPitch = 60;
-    float phase = 0, subPhase = 0;
+    float phase = 0, subPhase = 0, phaseU = 0.33f, phaseD = 0.71f;
     float lastFiltEnv = 0, lastAmp = 0, duck = 1.0f;
     bool arrested = false; float arrestTimer = 0, refractory = 0;
     juce::uint32 startStamp = 0;
