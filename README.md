@@ -15,6 +15,11 @@ The concept was inspired by research on microsatellite instability and mismatch 
 (see [`docs/SCIENCE_NOTES.md`](docs/SCIENCE_NOTES.md)). Those links are **metaphors
 only**: the plugin is not a biological model and makes no clinical claims.
 
+The release booklet [`docs/MIKROSATELLIT_booklet.pdf`](docs/MIKROSATELLIT_booklet.pdf)
+(27 pages) covers all of this in depth: a tour of the instrument, the introduction and
+discussion sections of the seven source publications in the authors' own words, the
+mapping from those texts to the controls, and notes on how the plugin was built and tested.
+
 ---
 
 ## Build & install
