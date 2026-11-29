@@ -2,8 +2,13 @@ name: build
 
 on:
   push:
+    branches: ['**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -44,3 +49,28 @@ jobs:
         with:
           name: MIKROSATELLIT-${{ matrix.name }}
           path: dist
+
+      # On a version tag, package the build and attach it to the matching release.
+      - name: Package (Windows)
+        if: startsWith(github.ref, 'refs/tags/') && runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/* -DestinationPath "MIKROSATELLIT-${{ matrix.name }}.zip"
+
+      - name: Package (macOS / Linux)
+        if: startsWith(github.ref, 'refs/tags/') && runner.os != 'Windows'
+        shell: bash
+        run: cd dist && zip -qry "../MIKROSATELLIT-${{ matrix.name }}.zip" .
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" "MIKROSATELLIT-${{ matrix.name }}.zip" --clobber
+
+      - name: Attach booklet
+        if: startsWith(github.ref, 'refs/tags/') && runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" docs/MIKROSATELLIT_booklet.pdf --clobber
