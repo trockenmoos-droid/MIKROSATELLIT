@@ -42,6 +42,7 @@ int main (int argc, char** argv)
         juce::AudioBuffer<float> out (2, (int) (total * sr));
         out.clear();
         const int totalSamples = out.getNumSamples();
+        float repMax = 0, repSum = 0; int repN = 0;
         for (int pos = 0; pos < totalSamples; pos += bs)
         {
             const int n = juce::jmin (bs, totalSamples - pos);
@@ -57,6 +58,8 @@ int main (int argc, char** argv)
                 }
             }
             proc.processBlock (buf, mb);
+            { const float r = proc.display.reporter.load();
+              repMax = juce::jmax (repMax, r); repSum += r; ++repN; }
             for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, buf, c, 0, n);
         }
         float peak = 0; double rms = 0; bool nan = false;
@@ -70,7 +73,9 @@ int main (int argc, char** argv)
         rms = std::sqrt (rms / (2.0 * totalSamples));
         const bool ok = ! nan && peak > 0.01f && peak <= 1.0f && rms > 0.002;
         if (! ok) ++failures;
-        std::printf ("%-20s peak %.3f  rms %.4f  %s\n", presets[(size_t) pi].name, peak, rms, ok ? "OK" : (nan ? "NaN!" : "CHECK"));
+        std::printf ("%-20s peak %.3f  rms %.4f  reporter max %.2f avg %.2f  %s\n",
+                     presets[(size_t) pi].name, peak, rms, repMax, repSum / juce::jmax (1, repN),
+                     ok ? "OK" : (nan ? "NaN!" : "CHECK"));
 
         auto file = outDir.getChildFile (juce::String (pi + 1).paddedLeft ('0', 2) + "_" + juce::File::createLegalFileName (presets[(size_t) pi].name).replace (" ", "_") + ".wav");
         file.deleteFile();
@@ -114,14 +119,18 @@ int main (int argc, char** argv)
 
     if (snapshot)
     {
-        proc.loadFactoryPreset (3);   // AAAG Drift Pad: weak repair, visible variation
+        proc.loadFactoryPreset (23);  // Reporter Gate
         proc.prepareToPlay (sr, bs);
         juce::MidiBuffer mb; addNote (mb, 0, 55, 0.8f, true); addNote (mb, 0, 62, 0.8f, true);
-        for (int i = 0; i < (int) (2.2 * sr / bs); ++i)
+        // play until the reporter is clearly expressing, so the snapshot shows it
+        for (int i = 0; i < (int) (30.0 * sr / bs); ++i)
         {
             juce::AudioBuffer<float> buf (2, bs);
             proc.processBlock (buf, mb); mb.clear();
+            if (i > (int) (1.5 * sr / bs) && proc.display.reporter.load() > 0.75f) break;
         }
+        std::printf ("snapshot reporter = %.2f, frame +%d\n",
+                     proc.display.reporter.load(), proc.display.frameOffset.load());
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         ed->setSize (1240, 880);
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);

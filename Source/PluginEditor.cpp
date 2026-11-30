@@ -293,6 +293,10 @@ void StrandView::paint (Graphics& g)
     const int load = d.load.load();
     const bool arrested = d.arrested.load();
     const bool active = d.activeVoices.load() > 0;
+    const float reporter = jlimit (0.0f, 1.0f, d.reporter.load());
+    const int frameOff = d.frameOffset.load();
+    const Colour repCol = roundToInt (proc.apvts.getRawParameterValue (PID::repcolour)->load()) == 0
+                            ? Colour (0xff7ee06a) : Colour (0xffe0604f);
 
     uint8_t base[Strand::kMax], orig[Strand::kMax];
     for (int i = 0; i < len; ++i) { base[i] = d.base[(size_t) i].load(); orig[i] = d.orig[(size_t) i].load(); }
@@ -366,6 +370,18 @@ void StrandView::paint (Graphics& g)
     const float refEnd = plot.getX() + (float) refLen * bw;
     g.setColour (Pal::faint.withAlpha (0.35f));
     g.fillRect (Rectangle<float> (refEnd, peakTop, 1.0f, peakH));
+
+    // reporter: the construct is read and starts to glow
+    if (reporter > 0.004f)
+    {
+        const auto glow = Rectangle<float> (plot.getX() - 6.0f, peakTop - 4.0f, plot.getWidth() + 12.0f, peakH + 10.0f);
+        ColourGradient grad (repCol.withAlpha (0.30f * reporter), glow.getCentreX(), glow.getBottom(),
+                             repCol.withAlpha (0.0f), glow.getCentreX(), glow.getY() - glow.getHeight() * 0.25f, false);
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (glow, 4.0f);
+        g.setColour (repCol.withAlpha (0.45f * reporter));
+        g.drawRoundedRectangle (glow, 4.0f, 1.0f);
+    }
 
     auto pseudo = [] (int i) { float v = std::sin ((float) i * 12.9898f) * 43758.5453f; return v - std::floor (v); };
 
@@ -472,6 +488,23 @@ void StrandView::paint (Graphics& g)
     g.drawText ("ref  (" + motif + ")" + String (refLen / unitLen) + "  " + String (refLen) + " nt", bottom.removeFromTop (15.0f), Justification::centredLeft);
     g.setColour (diff == 0 ? Pal::text : Pal::accent);
     g.drawText ("now  " + String (len) + " nt  " + shift, bottom.removeFromTop (15.0f), Justification::centredLeft);
+    auto repRow = bottom.removeFromTop (15.0f);
+    {
+        auto dot = repRow.removeFromLeft (14.0f);
+        g.setColour (Pal::panelHi); g.fillEllipse (dot.withSizeKeepingCentre (7.0f, 7.0f));
+        if (reporter > 0.004f)
+        {
+            g.setColour (repCol.withAlpha (0.25f * reporter));
+            g.fillEllipse (dot.withSizeKeepingCentre (13.0f, 13.0f));
+            g.setColour (repCol.withAlpha (jmin (1.0f, 0.25f + reporter)));
+            g.fillEllipse (dot.withSizeKeepingCentre (7.0f, 7.0f));
+        }
+        g.setFont (mono (10.0f));
+        g.setColour (reporter > 0.02f ? repCol : Pal::muted);
+        g.drawText (String ("reporter  frame ") + (frameOff == 0 ? String ("0  dark")
+                      : "+" + String (frameOff) + (reporter > 0.02f ? "  expressing" : "  silent")),
+                    repRow, Justification::centredLeft);
+    }
     auto meterRow = bottom.removeFromTop (16.0f);
     g.setFont (sans (10.5f)); g.setColour (Pal::muted);
     g.drawText ("load " + String (load), meterRow.removeFromLeft (56.0f), Justification::centredLeft);
@@ -542,6 +575,7 @@ Content::Content (MikroProcessor& p)
       secAmp  ("AMP", "", 3, 4),
       secPlay ("PLAY", "voices & MIDI", 2),
       secMod  ("MODULATION", "LFO and routing", 1),
+      secRpt  ("REPORTER", "reading frame", 2),
       secFx   ("EFFECTS", String::fromUTF8 ("drive \xc2\xb7 chorus \xc2\xb7 echo \xc2\xb7 space"), 4, 5),
       keyboard (p.keyboardState, MidiKeyboardComponent::horizontalKeyboard)
 {
@@ -583,6 +617,10 @@ Content::Content (MikroProcessor& p)
     K (secAmp, PID::aA, "Attack"); K (secAmp, PID::aD, "Decay"); K (secAmp, PID::aS, "Sustain");
     K (secAmp, PID::aR, "Release"); K (secAmp, PID::velsens, "Velocity"); K (secAmp, PID::level, "Level");
     // PLAY
+    C (secRpt, PID::repframe, "Frame");
+    C (secRpt, PID::repcolour, "Colour");
+    K (secRpt, PID::reprise, "Rise");
+    K (secRpt, PID::repfall, "Fall");
     C (secPlay, PID::vmode, "Voices");
     K (secPlay, PID::glide, "Glide");
     K (secPlay, PID::bend, "Bend");
@@ -592,7 +630,7 @@ Content::Content (MikroProcessor& p)
     K (secFx, PID::rsize, "Space Size"); K (secFx, PID::rmix, "Space Mix");
     K (secFx, PID::dtime, "Echo Time"); K (secFx, PID::dfb, "Feedback"); K (secFx, PID::dmix, "Echo Mix");
 
-    for (auto* s : { &secStrand, &secVar, &secRep, &secFilt, &secFEnv, &secAmp, &secPlay, &secMod, &secFx })
+    for (auto* s : { &secStrand, &secVar, &secRep, &secFilt, &secFEnv, &secAmp, &secPlay, &secMod, &secRpt, &secFx })
         addAndMakeVisible (s);
     addAndMakeVisible (strandView);
 
@@ -663,7 +701,7 @@ void Content::paint (Graphics& g)
         g.drawText (String::charToString (orn[i]), 1000 + i * 8, 14, 8, 14, Justification::centred);
     }
     g.setFont (sans (11.0f)); g.setColour (Pal::muted);
-    g.drawText (String::fromUTF8 ("trockenmoos audio  \xc2\xb7  v1.1.0"), W - 240, 38, 222, 14, Justification::centredRight);
+    g.drawText (String::fromUTF8 ("trockenmoos audio  \xc2\xb7  v1.2.0"), W - 240, 38, 222, 14, Justification::centredRight);
 
     // signal flow arrows between numbered sections (row 2)
     g.setColour (Pal::accent.withAlpha (0.5f));
@@ -709,7 +747,8 @@ void Content::resized()
     // row 3
     const int row3H = H - y - 84;
     secFx.setBounds (W - m - colW (4) - 30, y, colW (4) + 30, row3H);
-    secMod.setBounds (m, y, secFx.getX() - gap - m, row3H);
+    secRpt.setBounds (secFx.getX() - gap - colW (2), y, colW (2), row3H);
+    secMod.setBounds (m, y, secRpt.getX() - gap - m, row3H);
 
     // MOD internal layout
     {
@@ -722,16 +761,16 @@ void Content::resized()
         kids[1]->setBounds (lfoCol.removeFromTop (58));
         kids[2]->setBounds (lfoCol.removeFromTop (58));
         r.removeFromLeft (10);
-        auto slots = r.removeFromLeft (340);
+        auto slots = r.removeFromLeft (296);
         const int sh = jmin (46, slots.getHeight() / kNumModSlots);
         for (int s = 0; s < kNumModSlots; ++s)
         {
             auto row = slots.removeFromTop (sh);
             auto* src = kids[3 + s * 3]; auto* dst = kids[4 + s * 3]; auto* amt = kids[5 + s * 3];
-            src->setBounds (row.removeFromLeft (130));
-            row.removeFromLeft (18);
-            dst->setBounds (row.removeFromLeft (130));
-            amt->setBounds (row.removeFromLeft (56));
+            src->setBounds (row.removeFromLeft (114));
+            row.removeFromLeft (14);
+            dst->setBounds (row.removeFromLeft (114));
+            amt->setBounds (row.removeFromLeft (54));
         }
         r.removeFromLeft (8);
         modNet.setBounds (r.withTrimmedBottom (6));

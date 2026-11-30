@@ -5,7 +5,7 @@
 // Factory presets. Each preset starts from the parameter defaults and then sets
 // the listed values (in real units; choices/bools as indices). Mod slot ids are
 // msrc1..4 / mdst1..4 / mamt1..4.
-//   Sources: 0 off, 1 LFO, 2 Mod Wheel, 3 Aftertouch, 4 Velocity, 5 Key, 6 Load, 7 Filter Env, 8 Note Random
+//   Sources: 0 off, 1 LFO, 2 Mod Wheel, 3 Aftertouch, 4 Velocity, 5 Key, 6 Load, 7 Filter Env, 8 Note Random, 9 Reporter
 //   Dests:   0 off, 1 Pitch, 2 Cutoff, 3 Resonance, 4 Focus, 5 Contrast, 6 Slippage, 7 Mismatch,
 //            8 Repair, 9 Stress, 10 Sub, 11 Noise, 12 Amp, 13 Pan
 //   LFO sync: 0 free, 1 4 bars, 2 2 bars, 3 1 bar, 4 1/2, 5 1/4, 6 1/8, 7 1/16, 8 1/4T, 9 1/8T, 10 1/8D
@@ -177,6 +177,17 @@ inline const std::vector<FactoryPreset>& factoryPresets()
             { "mismatch", 0.2f }, { "repair", 0.6f }, { "fmode", 0 }, { "cutoff", 1800 }, { "fenv", 0.15f }, { "fA", 3.0f },
             { "aA", 2.5f }, { "aD", 3.0f }, { "aS", 0.9f }, { "aR", 5.0f }, { "chorus", 0.4f }, { "rsize", 0.95f }, { "rmix", 0.6f } } },
 
+
+        { "Reporter Gate",
+          "When slippage shifts the strand into frame, the reporter lights up and opens the filter.",
+          { { "motif", 3 }, { "repeats", 12 }, { "focus", 0.6f }, { "contrast", 0.8f }, { "spread", 0.25f },
+            { "slip", 0.4f }, { "mismatch", 0.1f }, { "repair", 0.45f },
+            { "repframe", 0 }, { "reprise", 0.05f }, { "repfall", 1.6f },
+            { "fmode", 1 }, { "cutoff", 700 }, { "reso", 0.3f }, { "fenv", 0.15f },
+            { "aA", 0.02f }, { "aD", 0.6f }, { "aS", 0.85f }, { "aR", 0.6f },
+            { "msrc3", 9 }, { "mdst3", 2 }, { "mamt3", 0.75f },
+            { "msrc4", 9 }, { "mdst4", 12 }, { "mamt4", 0.25f },
+            { "chorus", 0.3f }, { "dmix", 0.18f }, { "rsize", 0.7f }, { "rmix", 0.3f } } },
         { "Init",
           "Neutral starting point with all controls at their defaults.",
           { } },

@@ -16,7 +16,7 @@ The concept was inspired by research on microsatellite instability and mismatch 
 only**: the plugin is not a biological model and makes no clinical claims.
 
 The release booklet [`docs/MIKROSATELLIT_booklet.pdf`](docs/MIKROSATELLIT_booklet.pdf)
-(33 pages) covers all of this in depth: a tour of the instrument, the source publications —
+(35 pages) covers all of this in depth: a tour of the instrument, the source publications —
 reproduced in the authors' own words where the article's licence permits it, each with its
 full reference list and a free full-text link — the mapping from those texts to the controls,
 and notes on how the plugin was built and tested.
@@ -98,6 +98,22 @@ SOURCE (strand oscillator + sub + noise)
 | **Arrest** | How long a hold lasts (20 ms–1.5 s). Repair runs 6× faster during a hold. |
 | **Depth** | How far the level dips during a hold. Short arrest with high depth gives rhythmic "breathing". |
 
+### REPORTER
+A nod to the frameshift reporter constructs used in the source papers, and a modulation
+source in its own right.
+
+| Control | What it does |
+|---|---|
+| **Frame** | Which reading frame counts as expressed: `+1`, `+2` or `any`. The strand is "out of frame" at its reference length; slippage shifts it. |
+| **Colour** | `green` or `red` — how the display glows. Cosmetic, after GFP and RFP. |
+| **Rise / Fall** | How quickly expression builds once the frame is right, and how slowly it fades when it is lost again. |
+
+When the net length change puts the strand into the chosen frame, the display lights up and
+the **Reporter** modulation source rises — route it to cutoff, amp or anything else for a gate
+that comes out of the strand itself rather than from a clock. Motifs whose length divides by
+three (`CAG`, `TTAGGG`) only shift the frame on the rarer single-letter slips, so the reporter
+fires far less often with those.
+
 ### 3 FILTER · FILTER ENV
 State-variable filter: **LP 12 / LP 24 / BP / HP** · **Cutoff** · **Resonance** ·
 **Env Amt** (±5 octaves, bipolar) · **Key Track** · **Velocity** (velocity → cutoff) ·
@@ -118,7 +134,7 @@ playing, a synced LFO follows its musical position, so gated patches stay in tim
 slots (*source → destination × amount*, bipolar). The network on the right shows active
 routings.
 
-* **Sources:** LFO · Mod Wheel · Aftertouch (channel or poly) · Velocity · Key · Load (live amount of unrepaired change) · Filter Env · Note Random
+* **Sources:** LFO · Mod Wheel · Aftertouch (channel or poly) · Velocity · Key · Load (live amount of unrepaired change) · Filter Env · Note Random · Reporter
 * **Destinations:** Pitch (±12 st) · Cutoff (±4 oct) · Resonance · Focus · Contrast · Slippage · Mismatch · Repair · Stress · Sub · Noise · Amp · Pan
 
 Defaults: *Mod Wheel → Stress*, *Aftertouch → Cutoff*, *LFO → Pitch* (amount 0, ready for vibrato).
@@ -181,6 +197,7 @@ User presets appear under *User* in the same menu. They are plain XML, so you ca
 | Sync Wobble Bass | Mono bass, LFO locked to 1/8 on the filter. |
 | Lineage Arp | Arp plucks whose timbre evolves along the phrase. |
 | Quiet Repair | Soft ambient wash; changes stay subtle. |
+| Reporter Gate | The reading frame opens the filter: slippage shifts the strand into frame, the reporter lights up. |
 | Init | Neutral starting point, all defaults. |
 
 `previews/` contains a short MP3 test render of each factory preset: the same chord, phrase and mod-wheel sweep every time, played dry from the test tool.
@@ -194,6 +211,7 @@ User presets appear under *User* in the same menu. They are plain XML, so you ca
 * **Evolving melodies:** Inherit on, Repair low, Slippage moderate. Play a phrase and repeat it.
 * **Keep a happy accident:** when a held note has drifted somewhere good, switch **Hold** on to freeze that strand, then save the preset.
 * **In time with the track:** set LFO **Sync** and route the LFO to Amp or Cutoff; press **Random** a few times for new material.
+* **A gate with no clock:** route **Reporter → Cutoff**, pick a motif whose length isn't a multiple of three (`CA`, `AAAG`, `A`), and set Slippage and Repair so the frame keeps flipping.
 
 ## Project layout
 ```

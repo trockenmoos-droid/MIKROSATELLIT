@@ -146,7 +146,7 @@ private:
     juce::OwnedArray<juce::Component> owned;
     StrandView strandView;
     ModNetwork modNet;
-    Section secStrand, secVar, secRep, secFilt, secFEnv, secAmp, secPlay, secMod, secFx;
+    Section secStrand, secVar, secRep, secFilt, secFEnv, secAmp, secPlay, secMod, secRpt, secFx;
     juce::ComboBox presetBox;
     juce::TextButton prevBtn { "<" }, nextBtn { ">" }, saveBtn { "Save" }, randBtn { "Random" };
     juce::Label descLabel;

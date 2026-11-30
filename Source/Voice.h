@@ -11,6 +11,7 @@ struct EngineParams
     float focus = 0.45f, contrast = 0.6f, tune = 0, fine = 0, sub = 0.15f, noise = 0, spread = 0;
     float slip = 0.25f, mismatch = 0.1f, stress = 0, fidelity = 0; bool inherit = false, hold = false;
     float repair = 0.5f, checkpoint = 0, arrest = 0.18f, depth = 0.6f;
+    int   repframe = 0; float reprise = 0.08f, repfall = 0.9f;
     int   fmode = 1; float cutoff = 2400, reso = 0.2f, fenv = 0.35f, fkey = 0.5f, fvel = 0.3f;
     float fA = 0.005f, fD = 0.5f, fS = 0.3f, fR = 0.5f;
     float aA = 0.005f, aD = 0.4f, aS = 0.8f, aR = 0.4f, velsens = 0.7f;
@@ -78,6 +79,7 @@ public:
     {
         active = false; ampEnv.reset(); filtEnv.reset(); f1.reset(); f2.reset();
         duck = 1.0f; arrested = false; arrestTimer = refractory = 0;
+        reporter = 0.0f; frameOffset = 0;
     }
 
     bool isActive() const { return active; }
@@ -109,6 +111,7 @@ public:
             updateEnvParams (p);
             ampEnv.noteOn(); filtEnv.noteOn();
             arrested = false; arrestTimer = refractory = 0;
+            reporter = 0.0f; frameOffset = 0;
             focus = p.focus; contrast = p.contrast;
             if (! wasActive)
             {
@@ -136,6 +139,8 @@ public:
     int  getRefLen() const { return refLen; }
     int  getMotifLen() const { return motifLen; }
     bool isArrested() const { return arrested; }
+    float getReporter() const { return reporter; }
+    int  getFrameOffset() const { return frameOffset; }
     const float* getTable() const { return tabCur; }
 
     // ---- rendering -----------------------------------------------------------
@@ -162,7 +167,7 @@ public:
         src[MS_LFO] = gm.lfo; src[MS_Wheel] = gm.wheel; src[MS_AT] = juce::jmax (gm.aftertouch, aftertouch);
         src[MS_Vel] = vel; src[MS_Key] = (float) (note - 60) / 48.0f;
         src[MS_Load] = juce::jmin (1.0f, (float) strand.load() / 16.0f);
-        src[MS_FEnv] = lastFiltEnv; src[MS_Rand] = noteRand;
+        src[MS_FEnv] = lastFiltEnv; src[MS_Rand] = noteRand; src[MS_Reporter] = reporter;
         float md[MD_Num] {};
         for (int i = 0; i < kNumModSlots; ++i)
             if (p.msrc[i] > 0 && p.mdst[i] > 0)
@@ -213,6 +218,17 @@ public:
             }
         }
         const float duckTarget = arrested ? 1.0f - p.depth : 1.0f;
+
+        // ---------- reporter -------------------------------------------------
+        // The reporter sits out of frame at the reference length. A net shift of
+        // +1 or +2 bases brings it back into frame, and it starts to "express".
+        {
+            const int diff = strand.len - refLen;
+            frameOffset = ((diff % 3) + 3) % 3;
+            const bool on = (p.repframe >= 2) ? (frameOffset != 0) : (frameOffset == p.repframe + 1);
+            const float tau = juce::jmax (0.002f, (on ? p.reprise : p.repfall) * 0.35f);
+            reporter += ((on ? 1.0f : 0.0f) - reporter) * (1.0f - std::exp (-dt / tau));
+        }
 
         if (dirty) { buildTable (false); dirty = false; }
 
@@ -411,5 +427,6 @@ private:
     float phase = 0, subPhase = 0, phaseU = 0.33f, phaseD = 0.71f;
     float lastFiltEnv = 0, lastAmp = 0, duck = 1.0f;
     bool arrested = false; float arrestTimer = 0, refractory = 0;
+    float reporter = 0.0f; int frameOffset = 0;
     juce::uint32 startStamp = 0;
 };

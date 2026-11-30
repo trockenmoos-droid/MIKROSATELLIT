@@ -46,6 +46,7 @@ void MikroProcessor::readParams()
     P.slip = v (PID::slip); P.mismatch = v (PID::mismatch); P.stress = v (PID::stress);
     P.fidelity = v (PID::fidelity); P.inherit = v (PID::inherit) > 0.5f; P.hold = v (PID::hold) > 0.5f;
     P.repair = v (PID::repair); P.checkpoint = v (PID::checkpoint); P.arrest = v (PID::arrest); P.depth = v (PID::depth);
+    P.repframe = i (PID::repframe); P.reprise = v (PID::reprise); P.repfall = v (PID::repfall);
     P.fmode = i (PID::fmode); P.cutoff = v (PID::cutoff); P.reso = v (PID::reso); P.fenv = v (PID::fenv);
     P.fkey = v (PID::fkey); P.fvel = v (PID::fvel);
     P.fA = v (PID::fA); P.fD = v (PID::fD); P.fS = v (PID::fS); P.fR = v (PID::fR);
@@ -349,12 +350,14 @@ void MikroProcessor::updateDisplay (Voice* v)
         { display.base[(size_t) len].store (m[k]); display.orig[(size_t) len].store (m[k]); ++len; }
         display.len.store (len); display.refLen.store (len); display.motifLen.store (ml);
         display.load.store (0); display.arrested.store (false);
+        display.reporter.store (0.0f); display.frameOffset.store (0);
         return;
     }
     const auto& s = v->getStrand();
     for (int k = 0; k < s.len; ++k) { display.base[(size_t) k].store (s.base[(size_t) k]); display.orig[(size_t) k].store (s.orig[(size_t) k]); }
     display.len.store (s.len); display.refLen.store (v->getRefLen()); display.motifLen.store (v->getMotifLen());
     display.load.store (s.load()); display.arrested.store (v->isArrested());
+    display.reporter.store (v->getReporter()); display.frameOffset.store (v->getFrameOffset());
     if (++displayCounter >= 8)
     {
         displayCounter = 0;

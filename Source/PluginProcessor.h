@@ -60,6 +60,8 @@ public:
     {
         std::atomic<int> len { 0 }, refLen { 0 }, motifLen { 2 }, load { 0 }, activeVoices { 0 };
         std::atomic<bool> arrested { false };
+        std::atomic<float> reporter { 0.0f };
+        std::atomic<int> frameOffset { 0 };
         std::array<std::atomic<uint8_t>, Strand::kMax> base {}, orig {};
         std::array<std::atomic<float>, 256> wave {};
         std::atomic<int> serial { 0 };

@@ -29,6 +29,11 @@ namespace PID
     inline constexpr const char* checkpoint= "checkpoint";
     inline constexpr const char* arrest    = "arrest";
     inline constexpr const char* depth     = "depth";
+    // REPORTER (frameshift reporter, after the EGFP constructs of the source papers)
+    inline constexpr const char* repframe  = "repframe";
+    inline constexpr const char* reprise   = "reprise";
+    inline constexpr const char* repfall   = "repfall";
+    inline constexpr const char* repcolour = "repcolour";
     // FILTER
     inline constexpr const char* fmode     = "fmode";
     inline constexpr const char* cutoff    = "cutoff";
@@ -90,7 +95,20 @@ inline double lfoSyncBeats (int i)
 inline const juce::StringArray& modSourceNames()
 {
     static juce::StringArray s { "off", "LFO", "Mod Wheel", "Aftertouch", "Velocity",
-                                 "Key", "Load", "Filter Env", "Note Random" };
+                                 "Key", "Load", "Filter Env", "Note Random", "Reporter" };
+    return s;
+}
+
+// Which reading frame switches the reporter on. The construct sits out of frame at the
+// reference length; a net shift of +1 or +2 bases brings it back into frame.
+inline const juce::StringArray& repFrameNames()
+{
+    static juce::StringArray s { "+1", "+2", "any" };
+    return s;
+}
+inline const juce::StringArray& repColourNames()
+{
+    static juce::StringArray s { "green", "red" };
     return s;
 }
 
@@ -102,7 +120,7 @@ inline const juce::StringArray& modDestNames()
     return s;
 }
 
-enum ModSrc  { MS_Off, MS_LFO, MS_Wheel, MS_AT, MS_Vel, MS_Key, MS_Load, MS_FEnv, MS_Rand, MS_Num };
+enum ModSrc  { MS_Off, MS_LFO, MS_Wheel, MS_AT, MS_Vel, MS_Key, MS_Load, MS_FEnv, MS_Rand, MS_Reporter, MS_Num };
 enum ModDest { MD_Off, MD_Pitch, MD_Cutoff, MD_Reso, MD_Focus, MD_Contrast, MD_Slip, MD_Mismatch,
                MD_Repair, MD_Stress, MD_Sub, MD_Noise, MD_Amp, MD_Pan, MD_Num };
 
@@ -159,6 +177,12 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
        [] (float v, int) { return v < 0.005f ? String ("off") : String (juce::roundToInt (v * 100.0f)) + " %"; });
     F (PID::arrest,     "Arrest",     skewed (0.02f, 1.5f, 0.25f), 0.18f, secs);
     F (PID::depth,      "Depth",      unit, 0.6f, pct);
+
+    // REPORTER
+    L.add (std::make_unique<AudioParameterChoice> (ParameterID { PID::repframe, 1 }, "Reporter Frame", repFrameNames(), 0));
+    F (PID::reprise, "Rise", skewed (0.005f, 3.0f, 0.15f), 0.08f, secs);
+    F (PID::repfall, "Fall", skewed (0.01f, 8.0f, 0.5f), 0.9f, secs);
+    L.add (std::make_unique<AudioParameterChoice> (ParameterID { PID::repcolour, 1 }, "Reporter Colour", repColourNames(), 0));
 
     // FILTER
     L.add (std::make_unique<AudioParameterChoice> (ParameterID { PID::fmode, 1 }, "Filter Mode",
