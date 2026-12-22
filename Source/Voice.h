@@ -101,13 +101,14 @@ public:
 
         if (retriggerEnvs || ! wasActive)
         {
-            uint8_t m[8]; motifLen = motifToBases (p.motif, m);
+            uint8_t m[8] {}; motifLen = motifToBases (p.motif, m);
             std::memcpy (motif, m, sizeof (m));
             motifIndex = p.motif; repeatCount = p.repeats;
             if (p.inherit && lineage != nullptr && lineage->len > 0) strand = *lineage;
             else strand.setFromMotif (motif, motifLen, p.repeats);
             refLen = motifLen * p.repeats;
 
+            playPitch = currentPitch + p.tune + p.fine * 0.01f;
             updateEnvParams (p);
             ampEnv.noteOn(); filtEnv.noteOn();
             arrested = false; arrestTimer = refractory = 0;
@@ -156,7 +157,7 @@ public:
         // Rebuild the strand if motif / repeat count changed while holding
         if (p.motif != motifIndex || p.repeats != repeatCount)
         {
-            uint8_t m[8]; motifLen = motifToBases (p.motif, m); std::memcpy (motif, m, sizeof (m));
+            uint8_t m[8] {}; motifLen = motifToBases (p.motif, m); std::memcpy (motif, m, sizeof (m));
             motifIndex = p.motif; repeatCount = p.repeats; refLen = motifLen * p.repeats;
             strand.setFromMotif (motif, motifLen, p.repeats);
             dirty = true;
@@ -218,6 +219,7 @@ public:
             }
         }
         const float duckTarget = arrested ? 1.0f - p.depth : 1.0f;
+        const float duckCoeff  = 1.0f - std::exp (-1.0f / (0.012f * sr));   // ~12 ms, rate-independent
 
         // ---------- reporter -------------------------------------------------
         // The reporter sits out of frame at the reference length. A net shift of
@@ -230,9 +232,13 @@ public:
             reporter += ((on ? 1.0f : 0.0f) - reporter) * (1.0f - std::exp (-dt / tau));
         }
 
-        if (dirty) { buildTable (false); dirty = false; }
-
         // ---------- pitch ----------------------------------------------------
+        // Worked out before the table is rebuilt, because the band limit has to
+        // follow the pitch actually sounding rather than the note alone. Leaving
+        // Tune, bend and pitch modulation out of that test (as 1.0-1.2 did) meant
+        // any Tune offset of more than about two semitones kept the test true for
+        // good, and the voice threw away and recomputed its wavetable on every
+        // control block -- an FFT pair per 32 samples per voice.
         if (p.glide > 0.0005f)
         {
             const float coeff = 1.0f - std::exp (-dt / (p.glide * 0.35f));
@@ -243,9 +249,13 @@ public:
         const float pitch = currentPitch + p.tune + p.fine * 0.01f + gm.bend * (float) p.bend + md[MD_Pitch] * 12.0f;
         const float freq = 440.0f * std::pow (2.0f, (pitch - 69.0f) / 12.0f);
         const float inc = juce::jlimit (0.0f, 0.49f, freq / sr);
+        playPitch = pitch;
 
-        // rebuild band-limit if the pitch moved far above what the table supports
-        if (freq > tableMaxFreq * 1.05f || freq < tableMaxFreq * 0.25f) { buildTable (false); }
+        // Rebuild when the strand changed, or when the pitch has climbed past the
+        // headroom this table was band-limited for. buildTable() allows three
+        // semitones above the sounding pitch, so a rebuild cannot re-arm itself.
+        if (dirty || freq > tableMaxFreq || freq < tableMaxFreq * 0.2f)
+        { buildTable (false); dirty = false; }
 
         // ---------- filter ---------------------------------------------------
         const float envOct = p.fenv * 5.0f * lastFiltEnv;
@@ -321,7 +331,7 @@ public:
 
             lastFiltEnv = filtEnv.getNextSample();
             const float env = ampEnv.getNextSample();
-            duck += (duckTarget - duck) * 0.002f;
+            duck += (duckTarget - duck) * duckCoeff;
             const float a = env * velGain * ampMod * duck;
             lastAmp = env;
             outL[i] += y * a * panL * 0.5f;
@@ -383,7 +393,7 @@ private:
         }
 
         // band-limit: keep harmonics below ~Nyquist for the current pitch (+ bend headroom)
-        const float noteHz = 440.0f * std::pow (2.0f, (currentPitch + 2.0f - 69.0f) / 12.0f);
+        const float noteHz = 440.0f * std::pow (2.0f, (playPitch + 3.0f - 69.0f) / 12.0f);
         tableMaxFreq = noteHz;
         const int maxH = juce::jlimit (1, kTable / 2 - 1, (int) (0.45f * sr / juce::jmax (8.0f, noteHz)));
         std::fill (fftBuf.begin() + kTable, fftBuf.end(), 0.0f);
@@ -423,7 +433,7 @@ private:
 
     bool active = false, releasing = false;
     int note = 60; float vel = 0.8f, aftertouch = 0.0f, noteRand = 0.0f;
-    float targetPitch = 60, currentPitch = 60;
+    float targetPitch = 60, currentPitch = 60, playPitch = 60;
     float phase = 0, subPhase = 0, phaseU = 0.33f, phaseD = 0.71f;
     float lastFiltEnv = 0, lastAmp = 0, duck = 1.0f;
     bool arrested = false; float arrestTimer = 0, refractory = 0;

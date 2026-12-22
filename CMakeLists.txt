@@ -1,11 +1,22 @@
 cmake_minimum_required(VERSION 3.22)
-project(MIKROSATELLIT VERSION 1.2.0 LANGUAGES C CXX)
+
+# These must be set BEFORE project(): once project() has run its compiler
+# checks, the target architecture is fixed and a later assignment is ignored
+# (which is how 1.1 and 1.2 ended up shipping an arm64-only macOS build).
+# APPLE is not defined yet here, so key off the host system instead; on any
+# other host these variables are simply unused.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_ARCHITECTURES)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
+    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build a universal binary")
+endif()
+
+project(MIKROSATELLIT VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 if(APPLE)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
-    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
+    message(STATUS "macOS architectures: ${CMAKE_OSX_ARCHITECTURES}")
 endif()
 
 option(MKS_BUILD_TESTS "Build the offline render / snapshot test tool" OFF)

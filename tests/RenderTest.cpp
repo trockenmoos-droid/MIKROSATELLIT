@@ -33,7 +33,36 @@ int main (int argc, char** argv)
     score.push_back ({ 8.0, 57, 0, false });
     const double total = 10.0;
 
-    int failures = 0;
+    // --- the cost of rendering with a Tune offset should not depend on the offset
+    int tuneFailures = 0;
+    {
+        auto bench = [&] (int tuneSemis)
+        {
+            proc.loadFactoryPreset (0);
+            proc.prepareToPlay (sr, bs);
+            if (auto* tp = proc.apvts.getParameter (PID::tune))
+                tp->setValueNotifyingHost (tp->convertTo0to1 ((float) tuneSemis));
+            const int totalS = (int) (4.0 * sr);
+            juce::MidiBuffer on; addNote (on, 0, 60, 0.8f, true);
+            const auto t0 = juce::Time::getHighResolutionTicks();
+            for (int pos = 0; pos < totalS; pos += bs)
+            {
+                juce::AudioBuffer<float> b (2, bs); b.clear();
+                juce::MidiBuffer mb; if (pos == 0) mb = on;
+                proc.processBlock (b, mb);
+            }
+            return juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+        };
+        const double a = bench (0), b = bench (12), c = bench (-12);
+        const double up = b / juce::jmax (1.0e-6, a), down = c / juce::jmax (1.0e-6, a);
+        printf ("tune cost: 0 = %.3f s | +12 = %.3f s (%.2fx) | -12 = %.3f s (%.2fx)\n", a, b, up, c, down);
+        // Guards the band-limit trigger in Voice::render. If it stops following the
+        // sounding pitch, a transposed voice rebuilds its wavetable every control
+        // block; that regression measured ~18x here before it was fixed in 1.3.
+        if (up > 3.0 || down > 3.0) { printf ("  FAIL: transposed voices are rebuilding their wavetable\n"); ++tuneFailures; }
+    }
+
+    int failures = tuneFailures;
     const auto& presets = factoryPresets();
     for (int pi = 0; pi < (int) presets.size(); ++pi)
     {
@@ -115,6 +144,42 @@ int main (int argc, char** argv)
                      learnOk ? "OK" : "FAIL", stateOk ? "OK" : "FAIL", saveOk ? "OK" : "FAIL", loadOk ? "OK" : "FAIL");
         if (! (learnOk && stateOk && saveOk && loadOk)) ++failures;
         proc.clearMidiForParam (cutoffIdx);
+    }
+
+    // ---- a mono output bus must still get the effects chain and the Level knob
+    {
+        MikroProcessor m;
+        m.setPlayConfigDetails (0, 1, sr, bs);
+        m.prepareToPlay (sr, bs);
+        m.loadFactoryPreset (0);
+        auto render = [&] (float levelDb)
+        {
+            if (auto* lp = m.apvts.getParameter (PID::level))
+                lp->setValueNotifyingHost (lp->convertTo0to1 (levelDb));
+            m.prepareToPlay (sr, bs);
+            float peak = 0; bool finite = true;
+            for (int pos = 0; pos < (int) (1.5 * sr); pos += bs)
+            {
+                juce::AudioBuffer<float> b (1, bs); b.clear();
+                juce::MidiBuffer mb;
+                if (pos == 0) addNote (mb, 0, 60, 0.9f, true);
+                m.processBlock (b, mb);
+                const auto* d = b.getReadPointer (0);
+                const bool settled = pos > (int) (0.3 * sr);   // past the master-gain ramp
+                for (int k = 0; k < bs; ++k)
+                {
+                    if (! std::isfinite (d[k])) finite = false;
+                    if (settled) peak = juce::jmax (peak, std::abs (d[k]));
+                }
+            }
+            return finite ? peak : -1.0f;
+        };
+        const float loud = render (0.0f), quiet = render (-24.0f);
+        // Audible at all, never past the safety clip, and the Level knob has to bite.
+        const bool monoOk = loud > 0.05f && loud <= 1.0f && quiet > 0.0f && quiet < loud * 0.3f;
+        std::printf ("selftest: mono bus %s (peak %.3f at 0 dB, %.3f at -24 dB)\n",
+                     monoOk ? "OK" : "FAIL", loud, quiet);
+        if (! monoOk) ++failures;
     }
 
     if (snapshot)

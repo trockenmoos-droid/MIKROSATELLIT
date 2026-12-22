@@ -36,6 +36,33 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel 4
 
+      - name: Verify the macOS build is universal
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          fail=0
+          A=build/Mikrosatellit_artefacts/Release
+          for b in "$A/VST3/MIKROSATELLIT.vst3/Contents/MacOS/MIKROSATELLIT" \
+                   "$A/AU/MIKROSATELLIT.component/Contents/MacOS/MIKROSATELLIT"; do
+            if [ ! -f "$b" ]; then echo "::error::missing binary $b"; fail=1; continue; fi
+            archs=$(lipo -archs "$b")
+            echo "$b -> $archs"
+            case "$archs" in *arm64*)  ;; *) echo "::error::$b has no arm64 slice";  fail=1 ;; esac
+            case "$archs" in *x86_64*) ;; *) echo "::error::$b has no x86_64 slice"; fail=1 ;; esac
+          done
+          exit $fail
+
+      - name: Ad-hoc sign the macOS bundles
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          A=build/Mikrosatellit_artefacts/Release
+          for b in "$A"/VST3/*.vst3 "$A"/AU/*.component "$A"/Standalone/*.app; do
+            [ -e "$b" ] || continue
+            codesign --force --deep --timestamp=none --sign - "$b"
+            codesign --verify --verbose=1 "$b"
+          done
+
       - name: Collect artefacts
         shell: bash
         run: |

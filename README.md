@@ -45,8 +45,14 @@ Output (`build/Mikrosatellit_artefacts/Release/`):
 **Linux packages:** `libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxcomposite-dev libfreetype-dev libfontconfig1-dev`.
 
 **GitHub Actions:** `.github/workflows/build.yml` builds Windows, macOS (universal) and
-Linux on every push and uploads them as artefacts. macOS builds are unsigned. If macOS
-blocks the plugin, run `xattr -cr ~/Library/Audio/Plug-Ins/VST3/MIKROSATELLIT.vst3`.
+Linux on every push and uploads them as artefacts. The macOS job verifies with `lipo`
+that both the arm64 and the x86_64 slice are present and fails if either is missing, then
+ad-hoc signs the bundles. They are not notarised, so if macOS still blocks the plugin, run
+`xattr -cr ~/Library/Audio/Plug-Ins/VST3/MIKROSATELLIT.vst3`.
+
+Note that `CMAKE_OSX_ARCHITECTURES` has to be set **before** `project()` in
+`CMakeLists.txt`. Setting it afterwards is silently ignored, which is how the 1.1 and 1.2
+builds shipped Apple-silicon-only.
 
 **Test tool (optional):** `-DMKS_BUILD_TESTS=ON` builds `MksRenderTest <outDir> [--snapshot]`.
 It renders every factory preset to WAV, checks for NaN and clipping, runs MIDI-learn,

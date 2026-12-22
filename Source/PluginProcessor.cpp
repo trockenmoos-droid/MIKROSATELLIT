@@ -29,6 +29,7 @@ void MikroProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     reverb.reset();
     delayBuf.setSize (2, (int) (sampleRate * 2.0) + 8);
     delayBuf.clear(); delayWrite = 0;
+    monoScratch.setSize (2, juce::jmax (1, samplesPerBlock), false, false, true);
     masterGain.reset (sampleRate, 0.05);
     stackSize = 0; sustain = false; lastNote = -1;
     gm = {};                                         // reset wheel / bend / pressure
@@ -222,9 +223,18 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     readParams();
     buffer.clear();
 
-    float* L = buffer.getWritePointer (0);
-    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
-    float scratchR[Voice::kBlock];
+    // The effects chain and the master gain are stereo throughout. When a host
+    // hands us a mono bus, render into a private stereo buffer and fold it down
+    // at the very end. Versions up to 1.2 returned early instead, so a mono
+    // instance got no effects, no Level and no safety clipping.
+    const bool mono = buffer.getNumChannels() < 2;
+    if (mono && monoScratch.getNumSamples() < n) monoScratch.setSize (2, n, false, false, true);
+    juce::AudioBuffer<float> work (mono ? monoScratch.getArrayOfWritePointers()
+                                        : buffer.getArrayOfWritePointers(), 2, n);
+    if (mono) work.clear();
+
+    float* L = work.getWritePointer (0);
+    float* R = work.getWritePointer (1);
 
     // host tempo / position for the synced LFO
     hostPlaying = false;
@@ -244,10 +254,7 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             handleMidi ((*it).getMessage());
 
         gm.lfo = nextLfo (chunk, pos);
-        std::fill (scratchR, scratchR + chunk, 0.0f);
-        float* outR = R != nullptr ? R + pos : scratchR;
-        for (auto& v : voices) v.render (L + pos, outR, chunk, P, gm);
-        if (R == nullptr) for (int k = 0; k < chunk; ++k) L[pos + k] += scratchR[k];
+        for (auto& v : voices) v.render (L + pos, R + pos, chunk, P, gm);
         pos += chunk;
     }
     for (; it != midi.cend(); ++it) handleMidi ((*it).getMessage());
@@ -257,16 +264,13 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     if (P.inherit && dv != nullptr && dv->getStrand().len > 0) lineage = dv->getStrand();
 
     // ---------- FX --------------------------------------------------------------
-    const int chans = buffer.getNumChannels();
-    if (chans < 2) { updateDisplay (dv); return; }
-
     const float drive = rp (PID::drive)->load();
     if (drive > 0.001f)
     {
         const float g = 1.0f + 6.0f * drive, comp = 1.0f / std::sqrt (g);
         for (int c = 0; c < 2; ++c)
         {
-            auto* d = buffer.getWritePointer (c);
+            auto* d = work.getWritePointer (c);
             for (int k = 0; k < n; ++k) d[k] = std::tanh (d[k] * g) * comp;
         }
     }
@@ -275,7 +279,7 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     if (chorusMix > 0.001f)
     {
         chorus.setMix (chorusMix * 0.5f);
-        juce::dsp::AudioBlock<float> block (buffer);
+        juce::dsp::AudioBlock<float> block (work);
         chorus.process (juce::dsp::ProcessContextReplacing<float> (block));
     }
 
@@ -285,11 +289,12 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     {
         const int size = delayBuf.getNumSamples();
         float* bl = delayBuf.getWritePointer (0); float* br = delayBuf.getWritePointer (1);
-        float* l = buffer.getWritePointer (0); float* r = buffer.getWritePointer (1);
+        float* l = work.getWritePointer (0); float* r = work.getWritePointer (1);
         const float lpC = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 4500.0f / (float) sr);
+        const float dtC = 1.0f - std::exp (-1.0f / (0.045f * (float) sr));   // echo-time glide, ~45 ms
         for (int k = 0; k < n; ++k)
         {
-            delayTimeSm += (dTarget - delayTimeSm) * 0.0005f;
+            delayTimeSm += (dTarget - delayTimeSm) * dtC;
             const float dSamp = juce::jlimit (1.0f, (float) size - 2.0f, delayTimeSm * (float) sr);
             float rpos = (float) delayWrite - dSamp; if (rpos < 0) rpos += (float) size;
             const int i0 = (int) rpos; const float fr = rpos - (float) i0; const int i1 = (i0 + 1) % size;
@@ -312,7 +317,7 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         rpm.damping = 0.45f; rpm.width = 1.0f;
         rpm.wetLevel = rmix * 0.6f; rpm.dryLevel = 1.0f - rmix * 0.35f;
         reverb.setParameters (rpm);
-        reverb.processStereo (buffer.getWritePointer (0), buffer.getWritePointer (1), n);
+        reverb.processStereo (work.getWritePointer (0), work.getWritePointer (1), n);
     }
 
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (rp (PID::level)->load()));
@@ -321,11 +326,19 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const float g = masterGain.getNextValue();
         for (int c = 0; c < 2; ++c)
         {
-            float& s = buffer.getWritePointer (c)[k];
+            float& s = work.getWritePointer (c)[k];
             s *= g;
             s = juce::jlimit (-1.0f, 1.0f, s);   // safety clip
         }
     }
+
+    if (mono)
+    {
+        auto* out = buffer.getWritePointer (0);
+        const auto* wl = work.getReadPointer (0); const auto* wr = work.getReadPointer (1);
+        for (int k = 0; k < n; ++k) out[k] = 0.5f * (wl[k] + wr[k]);
+    }
+
     updateDisplay (dv);
 }
 
@@ -344,7 +357,7 @@ void MikroProcessor::updateDisplay (Voice* v)
     if (v == nullptr)
     {
         // idle: show the reference strand
-        uint8_t m[8]; const int ml = motifToBases (P.motif, m);
+        uint8_t m[8] {}; const int ml = motifToBases (P.motif, m);
         int len = 0;
         for (int r = 0; r < P.repeats; ++r) for (int k = 0; k < ml && len < Strand::kMax; ++k)
         { display.base[(size_t) len].store (m[k]); display.orig[(size_t) len].store (m[k]); ++len; }

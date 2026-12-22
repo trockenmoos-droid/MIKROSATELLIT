@@ -101,6 +101,7 @@ private:
     juce::dsp::Chorus<float> chorus;
     juce::Reverb reverb;
     juce::AudioBuffer<float> delayBuf; int delayWrite = 0; float delayTimeSm = 0.3f;
+    juce::AudioBuffer<float> monoScratch;   // stereo work area when the host bus is mono
     float fbLpL = 0, fbLpR = 0;
     juce::SmoothedValue<float> masterGain;
     double sr = 44100.0;
