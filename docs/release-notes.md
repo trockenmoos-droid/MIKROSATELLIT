@@ -27,5 +27,7 @@ Both the amplitude and the filter envelope were affected.
 - **Every instance mutated identically.** All copies of the plugin seeded their random generator from the voice index alone, so two tracks running the same preset drifted in exactly the same way. Each instance now gets its own seed, which is deliberately not saved with the session.
 - **The reported tail length was a flat 4 seconds**, which cut off offline bounces: with echo at 1.5 s and 95 % feedback the tail was still at −53 dB after 40 s. It now follows release, echo and reverb, capped at 30 s.
 - **pluginval level 10** no longer reports Inherit as not restored after a state round trip.
+- **CC123 (all notes off) was ignored.** Hosts send it when the transport stops, so anything sounding at that moment kept sounding.
+- **The window showed the wrong version.** It read v1.2.0 throughout 1.3.0, because the number was typed into the interface by hand. It now comes from the project version and cannot drift again.
 
 Ten regression tests covering these were added to the offline test tool. All of them fail against 1.3.0 and pass here.
