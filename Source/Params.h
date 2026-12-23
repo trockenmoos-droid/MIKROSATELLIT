@@ -52,9 +52,11 @@ namespace PID
     inline constexpr const char* lforate   = "lforate";
     inline constexpr const char* lfoshape  = "lfoshape";
     inline constexpr const char* lfosync   = "lfosync";
-    inline juce::String msrc (int i) { return "msrc" + juce::String (i + 1); }
-    inline juce::String mdst (int i) { return "mdst" + juce::String (i + 1); }
-    inline juce::String mamt (int i) { return "mamt" + juce::String (i + 1); }
+    // Fixed strings rather than concatenation: these are read once per block on
+    // the audio thread, and building the id allocated every time.
+    inline const char* msrc (int i) { static const char* n[] { "msrc1", "msrc2", "msrc3", "msrc4" }; return n[i]; }
+    inline const char* mdst (int i) { static const char* n[] { "mdst1", "mdst2", "mdst3", "mdst4" }; return n[i]; }
+    inline const char* mamt (int i) { static const char* n[] { "mamt1", "mamt2", "mamt3", "mamt4" }; return n[i]; }
     // FX
     inline constexpr const char* drive     = "drive";
     inline constexpr const char* chorus    = "chorus";

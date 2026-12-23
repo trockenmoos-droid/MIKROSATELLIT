@@ -1,4 +1,6 @@
 #pragma once
+#include <unordered_map>
+#include <string_view>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
@@ -119,8 +121,17 @@ private:
     std::array<std::atomic<int>, 128> ccMap;
     std::atomic<int> learnIndex { -1 };
 
-    // parameter handles
-    std::atomic<float>* rp (const juce::String& id) { return apvts.getRawParameterValue (id); }
+    // Parameter handles. The id used to be taken as a juce::String, so every call
+    // built one from the string literal and allocated: 96 allocations per
+    // processBlock, all of them on the audio thread. The pointers are resolved
+    // once after construction and looked up here without allocating.
+    std::atomic<float>* rp (const char* id)
+    {
+        const auto it = rawPtrs.find (std::string_view (id));
+        return it != rawPtrs.end() ? it->second : apvts.getRawParameterValue (id);
+    }
+    void cacheRawPointers();
+    std::unordered_map<std::string_view, std::atomic<float>*> rawPtrs;
 
     juce::String presetName { "Reference Strand" }, presetDescription;
     int currentFactory = 0;

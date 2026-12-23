@@ -8,6 +8,7 @@ MikroProcessor::MikroProcessor()
 {
     for (auto& c : ccMap) c.store (-1);
     fft = std::make_unique<juce::dsp::FFT> (11);   // 2048
+    cacheRawPointers();
     presetDescription = factoryPresets()[0].description;
 }
 
@@ -37,10 +38,22 @@ void MikroProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 }
 
 // -----------------------------------------------------------------------------
+void MikroProcessor::cacheRawPointers()
+{
+    // The paramID strings belong to the parameters and outlive this map, so the
+    // views stay valid.
+    rawPtrs.clear();
+    rawPtrs.reserve (256);
+    for (auto* p : getParameters())
+        if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (p))
+            rawPtrs.emplace (std::string_view (withId->paramID.toRawUTF8()),
+                             apvts.getRawParameterValue (withId->paramID));
+}
+
 void MikroProcessor::readParams()
 {
-    auto v = [this] (const juce::String& id) { return rp (id)->load(); };
-    auto i = [this] (const juce::String& id) { return juce::roundToInt (rp (id)->load()); };
+    auto v = [this] (const char* id) { return rp (id)->load(); };
+    auto i = [this] (const char* id) { return juce::roundToInt (rp (id)->load()); };
 
     P.motif = i (PID::motif); P.repeats = i (PID::repeats);
     P.focus = v (PID::focus); P.contrast = v (PID::contrast); P.tune = (float) i (PID::tune); P.fine = v (PID::fine);

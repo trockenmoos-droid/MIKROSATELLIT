@@ -5,6 +5,16 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/Presets.h"
 
+// Counts every heap allocation in the process, so processBlock can be checked
+// for allocations on the audio thread.
+static std::atomic<long> gAllocs { 0 };
+void* operator new (std::size_t n) { gAllocs.fetch_add (1, std::memory_order_relaxed); return std::malloc (n ? n : 1); }
+void* operator new[] (std::size_t n) { gAllocs.fetch_add (1, std::memory_order_relaxed); return std::malloc (n ? n : 1); }
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete[] (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
+
 static void addNote (juce::MidiBuffer& mb, int pos, int note, float vel, bool on)
 {
     mb.addEvent (on ? juce::MidiMessage::noteOn (1, note, vel) : juce::MidiMessage::noteOff (1, note), pos);
@@ -379,6 +389,21 @@ int main (int argc, char** argv)
         MikroProcessor dry; dryInit (dry); sp (dry, PID::aR, 2.0f);
         chk (dry.getTailLengthSeconds() >= 2.0 && dry.getTailLengthSeconds() <= 6.0,
              "7) a dry patch is not reported as a long tail", juce::String (dry.getTailLengthSeconds(), 1) + " s");
+    }
+
+    // 9) the audio thread must not allocate
+    {
+        MikroProcessor pr; dryInit (pr);
+        juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer mb;
+        addNote (mb, 0, 60, 0.8f, true);
+        pr.processBlock (b, mb);                       // first block: warm up
+        mb.clear();
+        for (int k = 0; k < 20; ++k) { b.clear(); pr.processBlock (b, mb); }   // settle
+        const long before = gAllocs.load();
+        for (int k = 0; k < 50; ++k) { b.clear(); pr.processBlock (b, mb); }
+        const double per = (double) (gAllocs.load() - before) / 50.0;
+        std::printf ("    %.1f allocations per processBlock (%d samples)\n", per, bs);
+        chk (per < 1.0, "9) processBlock does not allocate", juce::String (per, 1) + " per block");
     }
 
     // 8) pluginval level 10: a raw value set on a bool parameter must survive a
