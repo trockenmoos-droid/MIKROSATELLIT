@@ -70,7 +70,7 @@ jobs:
           cp -R build/Mikrosatellit_artefacts/Release/VST3/MIKROSATELLIT.vst3 dist/
           if [ -d build/Mikrosatellit_artefacts/Release/AU ]; then cp -R build/Mikrosatellit_artefacts/Release/AU/*.component dist/; fi
           if [ -d build/Mikrosatellit_artefacts/Release/Standalone ]; then cp -R build/Mikrosatellit_artefacts/Release/Standalone/* dist/; fi
-          cp README.md dist/
+          cp README.md LICENSE dist/
 
       - uses: actions/upload-artifact@v4
         with:

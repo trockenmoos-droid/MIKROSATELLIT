@@ -232,3 +232,11 @@ docs/SCIENCE_NOTES.md    source papers vs. artistic choices
 ```
 
 The DSP was written with Claude (AI-assisted development).
+
+## Licence
+
+MIKROSATELLIT is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License, version 3**, as published by the Free Software Foundation. See [LICENSE](LICENSE) for the full text.
+
+The plugin is built with [JUCE](https://juce.com), used here under the AGPLv3 arm of its dual licence, and with the Steinberg VST3 SDK bundled with JUCE 8.0.4 (version 3.7.12), used under its GPLv3 option. Choosing AGPLv3 for this project is what keeps those two compatible, and it is why the complete source is published here.
+
+It comes with no warranty.
