@@ -701,7 +701,12 @@ void Content::paint (Graphics& g)
         g.drawText (String::charToString (orn[i]), 1000 + i * 8, 14, 8, 14, Justification::centred);
     }
     g.setFont (sans (11.0f)); g.setColour (Pal::muted);
-    g.drawText (String::fromUTF8 ("trockenmoos audio  \xc2\xb7  v1.2.0"), W - 240, 38, 222, 14, Justification::centredRight);
+    // Taken from the project version in CMakeLists.txt. It used to be typed in
+    // here, which is how the window still said v1.2.0 in 1.3.0.
+   #ifndef MKS_VERSION
+    #define MKS_VERSION "dev"
+   #endif
+    g.drawText (String::fromUTF8 ("trockenmoos audio  \xc2\xb7  v") + MKS_VERSION, W - 240, 38, 222, 14, Justification::centredRight);
 
     // signal flow arrows between numbered sections (row 2)
     g.setColour (Pal::accent.withAlpha (0.5f));

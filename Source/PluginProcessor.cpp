@@ -212,6 +212,14 @@ void MikroProcessor::handleMidi (const juce::MidiMessage& m)
             for (auto& v : voices) if (v.sustained) { v.sustained = false; v.stop (true); }
             sustain = false;
         }
+        // All notes off. Hosts send this on transport stop and when switching
+        // tracks; without it anything sounding at that moment keeps sounding.
+        // The pedal state itself is left alone -- this is not a controller reset.
+        if (cc == 123)
+        {
+            for (auto& v : voices) { v.sustained = false; if (v.isActive() && ! v.isReleasing()) v.stop (true); }
+            stackSize = 0; lastNote = -1;
+        }
         if (cc == 64)
         {
             const bool down = val >= 64;

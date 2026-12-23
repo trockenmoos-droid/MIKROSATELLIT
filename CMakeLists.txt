@@ -70,6 +70,7 @@ set(MKS_DEFS
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
 target_compile_definitions(Mikrosatellit PUBLIC ${MKS_DEFS})
+target_compile_definitions(Mikrosatellit PUBLIC MKS_VERSION="${PROJECT_VERSION}")
 
 target_link_libraries(Mikrosatellit
     PRIVATE
@@ -85,6 +86,7 @@ if(MKS_BUILD_TESTS)
     juce_add_console_app(MksRenderTest PRODUCT_NAME "MksRenderTest")
     target_sources(MksRenderTest PRIVATE tests/RenderTest.cpp ${MKS_SOURCES})
     target_compile_definitions(MksRenderTest PRIVATE ${MKS_DEFS})
+    target_compile_definitions(MksRenderTest PRIVATE MKS_VERSION="${PROJECT_VERSION}")
     target_link_libraries(MksRenderTest PRIVATE juce::juce_audio_utils juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
 endif()

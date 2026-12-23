@@ -293,6 +293,16 @@ int main (int argc, char** argv)
              "2) CC121 releases notes held by the pedal", dB (winPeak (x, (int) (5.0 * sr), (int) (1.0 * sr))));
     }
 
+    {
+        MikroProcessor pr; dryInit (pr);
+        sp (pr, PID::aR, 0.3f);
+        auto x = renderMono (pr, { { 0.0, juce::MidiMessage::noteOn (1, 60, 0.8f) },
+                                   { 0.0, juce::MidiMessage::noteOn (1, 64, 0.8f) },
+                                   { 0.5, juce::MidiMessage::controllerEvent (1, 123, 0) } }, 6.0);
+        chk (winPeak (x, (int) (5.0 * sr), (int) (1.0 * sr)) < 1.0e-4f,
+             "2) CC123 stops every sounding note", dB (winPeak (x, (int) (5.0 * sr), (int) (1.0 * sr))));
+    }
+
     // 3) an effect turned down must not keep its old tail for later
     {
         auto stale = [&] (const char* mixId, float on, const char* what)
