@@ -141,6 +141,7 @@ private:
     void choosePreset (int id);
     void stepPreset (int delta);
     void savePreset();
+    void storePreset (juce::String name, juce::String description, bool replaceConfirmed);
 
     MikroProcessor& proc;
     juce::OwnedArray<juce::Component> owned;

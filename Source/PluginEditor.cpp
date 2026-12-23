@@ -851,8 +851,42 @@ void Content::savePreset()
         if (result != 1 || safe == nullptr) return;
         const auto name = w->getTextEditorContents ("name").trim();
         const auto desc = w->getTextEditorContents ("desc").trim();
-        if (name.isNotEmpty()) safe->proc.saveUserPreset (name, desc.isEmpty() ? String ("User preset") : desc);
+        if (name.isNotEmpty()) safe->storePreset (name, desc.isEmpty() ? String ("User preset") : desc, false);
     }), true);
+}
+
+void Content::storePreset (String name, String description, bool replaceConfirmed)
+{
+    const auto file = MikroProcessor::getUserPresetFolder()
+                        .getChildFile (File::createLegalFileName (name) + ".mkspreset");
+
+    // Up to 1.3.0 an existing preset was replaced without a word, and the result
+    // of saveUserPreset() was thrown away, so a failed write looked like success.
+    // The name is compared the way it ends up on disk, ignoring case, because the
+    // file systems we ship to disagree about that.
+    if (! replaceConfirmed)
+    {
+        bool exists = file.existsAsFile();
+        if (! exists)
+            for (auto& e : MikroProcessor::getUserPresetFolder().findChildFiles (File::findFiles, false, "*.mkspreset"))
+                if (e.getFileName().equalsIgnoreCase (file.getFileName())) { exists = true; break; }
+
+        if (exists)
+        {
+            SafePointer<Content> safe (this);
+            AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Replace preset?",
+                file.getFileName() + " already exists. Replace it?", "Replace", "Cancel", this,
+                ModalCallbackFunction::create ([safe, name, description] (int r)
+                { if (r == 1 && safe != nullptr) safe->storePreset (name, description, true); }));
+            return;
+        }
+    }
+
+    if (proc.saveUserPreset (name, description))
+        rebuildPresetList();
+    else
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Could not save the preset",
+            "Writing " + file.getFullPathName() + " failed. Check that the folder exists and is writable.", "OK", this);
 }
 
 // =============================================================================

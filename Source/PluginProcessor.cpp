@@ -20,7 +20,8 @@ bool MikroProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void MikroProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate;
-    for (int i = 0; i < kVoices; ++i) voices[(size_t) i].prepare (sampleRate, fft.get(), i);
+    for (int i = 0; i < kVoices; ++i) voices[(size_t) i].prepare (sampleRate, fft.get(), i, instanceSeed);
+    chorusIdle = reverbIdle = true; lastVmode = -1;
 
     juce::dsp::ProcessSpec spec { sampleRate, (juce::uint32) juce::jmax (1, samplesPerBlock), 2 };
     chorus.prepare (spec);
@@ -203,7 +204,14 @@ void MikroProcessor::handleMidi (const juce::MidiMessage& m)
             if (mapped < params.size()) params[mapped]->setValueNotifyingHost ((float) val / 127.0f);
         }
         if (cc == 1) gm.wheel = (float) val / 127.0f;
-        if (cc == 121) { gm.wheel = gm.aftertouch = gm.bend = 0.0f; }   // reset all controllers
+        if (cc == 121)                                                  // reset all controllers
+        {
+            gm.wheel = gm.aftertouch = gm.bend = 0.0f;
+            // The pedal is a controller too. Leaving it down here left every
+            // sustained note hanging with no way to release it.
+            for (auto& v : voices) if (v.sustained) { v.sustained = false; v.stop (true); }
+            sustain = false;
+        }
         if (cc == 64)
         {
             const bool down = val >= 64;
@@ -222,6 +230,23 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     keyboardState.processNextMidiBuffer (midi, 0, n, true);
     readParams();
     buffer.clear();
+
+    // A change of voice mode -- by hand or by loading a preset -- leaves the old
+    // mode's voices and note stack behind. In mono and legato, note off only ever
+    // looks at voices[0], so a chord held in poly keeps sounding for good once the
+    // mode has changed. Release everything and start the stack clean.
+    {
+        const int vmodeNow = juce::roundToInt (rp (PID::vmode)->load());
+        if (vmodeNow != lastVmode)
+        {
+            if (lastVmode >= 0)
+            {
+                for (auto& v : voices) { v.sustained = false; if (v.isActive() && ! v.isReleasing()) v.stop (true); }
+                stackSize = 0; lastNote = -1;
+            }
+            lastVmode = vmodeNow;
+        }
+    }
 
     // The effects chain and the master gain are stereo throughout. When a host
     // hands us a mono bus, render into a private stereo buffer and fold it down
@@ -276,6 +301,11 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     }
 
     const float chorusMix = rp (PID::chorus)->load();
+    // An effect that is turned down is skipped rather than processed, so whatever
+    // was in its buffer stays there and plays back when it is turned up again,
+    // minutes later. Clear it once on the way down.
+    if (chorusMix <= 0.001f) { if (! chorusIdle) { chorus.reset(); chorusIdle = true; } }
+    else chorusIdle = false;
     if (chorusMix > 0.001f)
     {
         chorus.setMix (chorusMix * 0.5f);
@@ -310,6 +340,8 @@ void MikroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     }
 
     const float rmix = rp (PID::rmix)->load();
+    if (rmix <= 0.001f) { if (! reverbIdle) { reverb.reset(); reverbIdle = true; } }
+    else reverbIdle = false;
     if (rmix > 0.001f)
     {
         juce::Reverb::Parameters rpm;
@@ -482,6 +514,33 @@ juce::Array<juce::File> MikroProcessor::getUserPresetFiles() const
     return files;
 }
 
+void MikroProcessor::setTestSeed (juce::int64 s)
+{
+    instanceSeed = s;
+    for (int i = 0; i < kVoices; ++i) voices[(size_t) i].prepare (getSampleRate(), fft.get(), i, instanceSeed);
+}
+
+double MikroProcessor::getTailLengthSeconds() const
+{
+    // 1.3.0 reported a flat 4 s, which is far short of what echo feedback and a
+    // large reverb actually produce: at 1.5 s and 95 % the tail was still at
+    // -53 dB after 40 s. Report what the current settings imply, capped at 30 s
+    // because a near-unity feedback tail has no finite end worth reporting.
+    auto g = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    const double release = juce::jmax ((double) g (PID::aR), (double) g (PID::fR));
+
+    double echo = 0.0;
+    if (g (PID::dmix) > 0.001f)
+    {
+        const double fb = juce::jlimit (0.0, 0.999, (double) g (PID::dfb));
+        if (fb > 0.01) echo = (double) g (PID::dtime) * 60.0 / juce::jmax (0.05, -20.0 * std::log10 (fb));
+        else           echo = (double) g (PID::dtime);
+    }
+    const double verb = g (PID::rmix) > 0.001f ? 1.0 + 8.0 * (double) g (PID::rsize) : 0.0;
+
+    return juce::jlimit (0.5, 30.0, release + juce::jmax (echo, verb) + 0.2);
+}
+
 bool MikroProcessor::saveUserPreset (const juce::String& name, const juce::String& description)
 {
     auto folder = getUserPresetFolder();
@@ -525,6 +584,18 @@ void MikroProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml->setAttribute ("presetName", presetName);
     xml->setAttribute ("presetDescription", presetDescription);
     xml->setAttribute ("factoryIndex", currentFactory);
+    // juce::AudioParameterBool has a range that snaps to 0 or 1, so a raw value
+    // such as 0.28 is rounded away inside the APVTS tree and comes back as 0 after
+    // a state round trip. The switch itself is right either way, but pluginval
+    // compares raw values, so keep them alongside.
+    auto* raws = xml->createNewChildElement ("RawBools");
+    for (auto* pp : getParameters())
+        if (auto* b = dynamic_cast<juce::AudioParameterBool*> (pp))
+        {
+            auto* e = raws->createNewChildElement ("P");
+            e->setAttribute ("id", b->paramID); e->setAttribute ("v", (double) pp->getValue());
+        }
+
     auto* map = xml->createNewChildElement ("MidiMap");
     auto& params = getParameters();
     for (int c = 0; c < 128; ++c)
@@ -559,10 +630,22 @@ void MikroProcessor::setStateInformation (const void* data, int sizeInBytes)
         }
         xml->removeChildElement (map, true);
     }
+    std::vector<std::pair<juce::String, float>> rawBools;
+    if (auto* raws = xml->getChildByName ("RawBools"))
+    {
+        for (auto* e : raws->getChildIterator())
+            rawBools.emplace_back (e->getStringAttribute ("id"), (float) e->getDoubleAttribute ("v"));
+        xml->removeChildElement (raws, true);
+    }
+
     presetName = xml->getStringAttribute ("presetName", presetName);
     presetDescription = xml->getStringAttribute ("presetDescription", presetDescription);
     currentFactory = xml->getIntAttribute ("factoryIndex", -1);
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    for (auto& rb : rawBools)
+        for (auto* pp : getParameters())
+            if (auto* b = dynamic_cast<juce::AudioParameterBool*> (pp))
+                if (b->paramID == rb.first) pp->setValueNotifyingHost (rb.second);
     presetSerial.fetch_add (1);
 }
 

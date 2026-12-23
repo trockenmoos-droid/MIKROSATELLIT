@@ -67,19 +67,23 @@ public:
     static constexpr int kTable = 2048;
     static constexpr int kBlock = 32;          // control-rate block
 
-    void prepare (double sampleRate, juce::dsp::FFT* sharedFft, int index)
+    void prepare (double sampleRate, juce::dsp::FFT* sharedFft, int index, juce::int64 seed)
     {
         sr = (float) sampleRate; fft = sharedFft; voiceIndex = index;
         ampEnv.setSampleRate (sampleRate); filtEnv.setSampleRate (sampleRate);
-        rng.setSeed ((juce::int64) (index * 7919 + 17));
+        // The seed comes from the instance, so two copies of the plugin do not
+        // mutate in lockstep. Up to 1.3.0 every instance used index * 7919 + 17.
+        rng.setSeed (seed * 2654435761LL + (juce::int64) (index * 7919 + 17));
         reset();
     }
 
     void reset()
     {
-        active = false; ampEnv.reset(); filtEnv.reset(); f1.reset(); f2.reset();
+        active = false; releasing = false; ampEnv.reset(); filtEnv.reset(); f1.reset(); f2.reset();
         duck = 1.0f; arrested = false; arrestTimer = refractory = 0;
         reporter = 0.0f; frameOffset = 0;
+        velSm = -1.0f;
+        lastAmpP = lastFiltP = { -1.0f, -1.0f, -1.0f, -1.0f };   // force a push on the next block
     }
 
     bool isActive() const { return active; }
@@ -117,6 +121,7 @@ public:
             if (! wasActive)
             {
                 phase = 0; subPhase = 0; phaseU = 0.33f; phaseD = 0.71f; f1.reset(); f2.reset(); duck = 1.0f;
+                velSm = -1.0f;
                 norm = 0.0f;              // recompute normalisation for the fresh strand
                 buildTable (true);
             }
@@ -163,10 +168,18 @@ public:
             dirty = true;
         }
 
+        // A new velocity on a note that is still sounding used to step between one
+        // block and the next -- in the amp gain, in the filter offset and in the
+        // mod matrix at once. Ramp the velocity itself over roughly 8 ms; a fresh
+        // voice starts at its target so the attack keeps its bite.
+        if (velSm < 0.0f) velSm = vel;
+        const float velStart = velSm;
+        velSm += (vel - velSm) * (1.0f - std::exp (-dt / 0.008f));
+
         // modulation sources
         float src[MS_Num] {};
         src[MS_LFO] = gm.lfo; src[MS_Wheel] = gm.wheel; src[MS_AT] = juce::jmax (gm.aftertouch, aftertouch);
-        src[MS_Vel] = vel; src[MS_Key] = (float) (note - 60) / 48.0f;
+        src[MS_Vel] = velSm; src[MS_Key] = (float) (note - 60) / 48.0f;
         src[MS_Load] = juce::jmin (1.0f, (float) strand.load() / 16.0f);
         src[MS_FEnv] = lastFiltEnv; src[MS_Rand] = noteRand; src[MS_Reporter] = reporter;
         float md[MD_Num] {};
@@ -260,7 +273,7 @@ public:
         // ---------- filter ---------------------------------------------------
         const float envOct = p.fenv * 5.0f * lastFiltEnv;
         const float keyOct = p.fkey * (pitch - 60.0f) / 12.0f;
-        const float velOct = p.fvel * 3.0f * (vel - 0.6f);
+        const float velOct = p.fvel * 3.0f * (velSm - 0.6f);
         const float fc = p.cutoff * std::pow (2.0f, envOct + keyOct + velOct + md[MD_Cutoff] * 4.0f);
         const float res = c01 (p.reso + md[MD_Reso]);
         f1.set (fc, sr, p.fmode == 1 ? res * 0.6f : res);
@@ -270,7 +283,10 @@ public:
         const float noiseLvl = c01 (p.noise + md[MD_Noise]) * 0.5f + stress * 0.12f;
         const float drive    = 1.0f + 5.0f * stress;
         const float driveNorm = 1.0f / std::tanh (drive);
-        const float velGain  = 1.0f - p.velsens + p.velsens * vel * vel;
+        const float velGainA = 1.0f - p.velsens + p.velsens * velStart * velStart;
+        const float velGainB = 1.0f - p.velsens + p.velsens * velSm * velSm;
+        const float velStep = (velGainB - velGainA) / (float) numSamples;
+        float velGain = velGainA;
         const float ampMod   = juce::jlimit (0.0f, 2.0f, 1.0f + md[MD_Amp]);
         float pan = 0.0f;
         {
@@ -333,6 +349,7 @@ public:
             const float env = ampEnv.getNextSample();
             duck += (duckTarget - duck) * duckCoeff;
             const float a = env * velGain * ampMod * duck;
+            velGain += velStep;
             lastAmp = env;
             outL[i] += y * a * panL * 0.5f;
             outR[i] += y * a * panR * 0.5f;
@@ -345,8 +362,22 @@ public:
 private:
     void updateEnvParams (const EngineParams& p)
     {
-        ampEnv.setParameters ({ p.aA, p.aD, p.aS, p.aR });
-        filtEnv.setParameters ({ p.fA, p.fD, p.fS, p.fR });
+        // This runs once per control block. juce::ADSR::setParameters() recomputes
+        // the release rate as sustain / release, overwriting the rate noteOff()
+        // derived from the level the note actually had. At sustain 0 that rate is
+        // zero and JUCE resets the envelope on the spot, cutting the note off with
+        // a click; at low sustain the tail stretches to many times the release
+        // time (16 s at 5 %, measured). So: push only changed values, and nothing
+        // at all while the voice is releasing. The release rate is settled at note
+        // off and has to stay settled, otherwise automation arriving during the
+        // tail re-arms it and the note never ends.
+        if (releasing) return;
+        auto same = [] (const juce::ADSR::Parameters& x, const juce::ADSR::Parameters& y)
+        { return x.attack == y.attack && x.decay == y.decay && x.sustain == y.sustain && x.release == y.release; };
+        const juce::ADSR::Parameters a { p.aA, p.aD, p.aS, p.aR };
+        const juce::ADSR::Parameters f { p.fA, p.fD, p.fS, p.fR };
+        if (! same (a, lastAmpP))  { ampEnv.setParameters (a);  lastAmpP  = a; }
+        if (! same (f, lastFiltP)) { filtEnv.setParameters (f); lastFiltP = f; }
     }
 
     static inline float shape (int b, float ph)
@@ -432,6 +463,8 @@ private:
     float builtFocus = -1.0f, builtContrast = -1.0f;
 
     bool active = false, releasing = false;
+    float velSm = -1.0f;
+    juce::ADSR::Parameters lastAmpP { -1.0f, -1.0f, -1.0f, -1.0f }, lastFiltP { -1.0f, -1.0f, -1.0f, -1.0f };
     int note = 60; float vel = 0.8f, aftertouch = 0.0f, noteRand = 0.0f;
     float targetPitch = 60, currentPitch = 60, playPitch = 60;
     float phase = 0, subPhase = 0, phaseU = 0.33f, phaseD = 0.71f;

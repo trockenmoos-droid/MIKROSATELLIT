@@ -26,7 +26,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 4.0; }
+    double getTailLengthSeconds() const override;
 
     int getNumPrograms() override;
     int getCurrentProgram() override { return juce::jmax (0, currentFactory); }
@@ -41,6 +41,11 @@ public:
     void loadFactoryPreset (int index);
     void randomizePatch();
     bool saveUserPreset (const juce::String& name, const juce::String& description);
+    // For tests only: makes the per-instance mutation sequence reproducible.
+    // The macro lets the test file build against 1.3.0 as well, for comparison.
+#define MKS_HAS_TEST_SEED 1
+    // Deliberately not part of the saved state.
+    void setTestSeed (juce::int64 s);
     bool loadUserPreset (const juce::File& file);
     static juce::File getUserPresetFolder();
     juce::Array<juce::File> getUserPresetFiles() const;
@@ -85,6 +90,9 @@ private:
     EngineParams P;
     GlobalMods gm;
     std::array<Voice, kVoices> voices;
+    int  lastVmode = -1;                   // to spot a voice-mode change
+    bool chorusIdle = true, reverbIdle = true;   // so a tail cannot be parked and replayed
+    juce::int64 instanceSeed = (juce::int64) juce::Random::getSystemRandom().nextInt64();
     std::unique_ptr<juce::dsp::FFT> fft;
     juce::uint32 stamp = 0;
     int lastNote = -1;
